@@ -1,88 +1,114 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { CookieConsentService } from '../../core/consent/consent.service';
+import { LucideDynamicIcon } from '@lucide/angular';
+import { PRODUCT_FACTS } from '../../core/config/product-facts';
 import { PublicHeaderComponent } from '../../shared/components/public-header/public-header.component';
 import { RevealDirective } from '../../shared/directives/reveal.directive';
 import { setJsonLd, setPageSeo } from '../../shared/seo';
 import { DemoVideoComponent } from '../../shared/components/demo-video/demo-video.component';
 import { FlipbookComponent } from './flipbook.component';
-import { HeroSceneComponent } from './hero-scene.component';
+import { LandingClosingComponent } from './landing-closing.component';
+import { LandingHeroComponent } from './landing-hero.component';
 
 import { FREE_BETA_FAQ } from '../../core/config/free-beta';
+
+const I = PRODUCT_FACTS.infographic;
+const M = PRODUCT_FACTS.mergeVideo;
+
+/**
+ * The home page. Its layout follows a common pattern for creative tools: a centred
+ * headline on one bold panel, a "what are you starting from" picker, the product video
+ * right under it, then one row per tool, who it is for, and a closing call to action.
+ * Colours, type and radii come from the tokens only (DESIGN.md). The two panels are
+ * pinned to the dark set (hm-on-dark), as the old hero was.
+ */
 @Component({
   selector: 'app-landing',
   standalone: true,
-  imports: [RouterLink, PublicHeaderComponent, RevealDirective, FlipbookComponent, HeroSceneComponent, DemoVideoComponent],
+  imports: [RouterLink, LucideDynamicIcon, PublicHeaderComponent, RevealDirective, FlipbookComponent, DemoVideoComponent, LandingClosingComponent, LandingHeroComponent],
   styles: [`
     :host { display: block; }
     .page { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); font-size: var(--type-md); line-height: 1.55; -webkit-font-smoothing: antialiased; }
     .wrap { width: min(var(--container), 100%); margin-inline: auto; padding-inline: var(--gutter); }
     .serif { font-family: var(--font-display); font-weight: 500; letter-spacing: var(--tracking-display); line-height: 1.04; overflow-wrap: break-word; min-width: 0; text-wrap: balance; margin: 0; }
-    h1.serif { font-size: var(--type-display); max-width: 14ch; }
     h2.serif { font-size: var(--type-section); max-width: 22ch; }
     h3.serif { font-size: var(--type-title); line-height: 1.2; }
-    .lead { font-size: var(--type-lead); line-height: 1.45; color: var(--color-ink-2); max-width: 46ch; margin: var(--space-lg) 0 0; }
+    .feature h3.serif { font-size: var(--type-display-s); line-height: 1.08; max-width: 18ch; }
     p { margin: 0; }
     .muted { color: var(--color-muted); }
     .body { color: var(--color-ink-2); max-width: 56ch; margin-top: var(--space-md); }
+    .center { text-align: center; margin-inline: auto; }
+    .center.body { margin-inline: auto; }
 
-    .demo-player { margin-top: var(--space-xl); max-width: 56rem; }
+    .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-md); margin-top: var(--space-xl); }
 
-    /* Hero: a solid dark surface, the real slide on it, nothing else competing */
-    .hero { background: var(--color-paper); color: var(--color-ink); padding: calc(56px + var(--space-3xl)) 0 var(--space-2xl); }
-    .hero-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xl); align-items: center; }
-    @media (min-width: 64rem) { .hero-grid { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); } }
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); margin-top: var(--space-xl); }
-    .hero-visual { width: 100%; max-width: 540px; justify-self: end; }
-    .hero-visual :is(p) { color: var(--color-muted); }
+    /* The product video, framed, overlapping the bottom of the panel */
+    .showcase { position: relative; margin-top: calc(-1 * (var(--space-4xl) + var(--space-lg))); }
+    .frame { max-width: 64rem; margin-inline: auto; padding: var(--space-sm); background: var(--color-paper); border: 1px solid var(--color-rule); border-radius: var(--radius-surface); box-shadow: 0 32px 64px -32px color-mix(in oklab, var(--color-ink) 50%, transparent); }
 
-    /* Facts row under the hero: what the flagship tool does, in figures */
-    .facts { background: var(--color-paper-2); color: var(--color-ink); border-top: 1px solid var(--color-rule); }
-    .facts dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); margin: 0; padding: var(--space-xl) 0; }
+    /* Facts, in figures, instead of a logo wall */
+    .facts dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); margin: 0; padding: var(--space-2xl) 0 var(--space-xl); text-align: center; }
     @media (min-width: 48rem) { .facts dl { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
     .facts dt { font-size: var(--type-sm); color: var(--color-muted); }
     .facts dd { margin: var(--space-3xs) 0 0; font-family: var(--font-display); font-size: var(--type-2xl); font-weight: 500; font-variant-numeric: lining-nums tabular-nums; }
 
     .section { padding: var(--space-3xl) 0; }
-    .section + .section { border-top: 1px solid var(--color-rule); }
     .section.tint { background: var(--color-paper-2); }
-    .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xl); align-items: start; }
-    @media (min-width: 64rem) { .split { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); } }
+    .intro { text-align: center; }
+    .intro h2.serif { margin-inline: auto; }
+    .intro .body { margin-inline: auto; }
 
+    /* One row per tool: text and a real screen, sides alternating */
+    .feature { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xl); align-items: center; padding: var(--space-2xl) 0; }
+    .feature + .feature { border-top: 1px solid var(--color-rule); }
+    @media (min-width: 64rem) {
+      .feature { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+      .feature.flip > :first-child { order: 2; }
+      .feature.flip { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); }
+    }
+    .tag { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--type-sm); font-weight: 600; color: var(--color-accent-text); margin-bottom: var(--space-sm); }
     ul.ticks { list-style: none; margin: var(--space-lg) 0 0; padding: 0; display: grid; gap: var(--space-sm); color: var(--color-ink-2); }
     ul.ticks li { padding-left: var(--space-lg); position: relative; }
     ul.ticks li::before { content: ''; position: absolute; left: 0; top: 0.7em; width: 10px; height: 2px; background: var(--color-accent); }
     dl.spec { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); margin: var(--space-xl) 0 0; padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); }
     dl.spec dt { font-size: var(--type-sm); color: var(--color-muted); }
     dl.spec dd { margin: var(--space-3xs) 0 0; font-weight: 600; }
-    figure.shot { margin: var(--space-2xl) auto 0; }
+    .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-lg); margin-top: var(--space-xl); }
+    figure.shot { margin: 0; }
     figure.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--color-rule); border-radius: var(--radius-surface); background: var(--color-paper-2); }
     figure.shot figcaption { margin-top: var(--space-sm); font-size: var(--type-sm); color: var(--color-muted); max-width: 70ch; }
-
-    .text-link { display: inline-flex; align-items: center; min-height: 44px; margin-top: var(--space-md); font-weight: 600; color: var(--color-accent-text); text-underline-offset: 0.2em; }
-    .text-link:hover { color: var(--color-ink); }
-
     .code { background: var(--color-paper-3); border: 1px solid var(--color-rule); border-radius: var(--radius-surface); padding: var(--space-lg); }
     .code pre { margin: 0; overflow-x: auto; font-size: var(--type-sm); line-height: 1.7; color: var(--color-ink); }
 
-    .rows { list-style: none; margin: var(--space-xl) 0 0; padding: 0; border-top: 1px solid var(--color-rule); }
-    .rows > li { border-bottom: 1px solid var(--color-rule); }
-    .row-link { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); padding: var(--space-lg) var(--space-xs); color: inherit; text-decoration: none; transition: background-color var(--dur-short) var(--ease-out); }
-    .row-link:hover { background: var(--color-paper-2); }
-    .row-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-    .row-title { display: block; font-family: var(--font-display); font-size: var(--type-2xl); line-height: 1.15; font-weight: 500; }
-    .row-text { display: block; margin-top: var(--space-2xs); color: var(--color-muted); max-width: 56ch; }
-    .row-cta { color: var(--color-accent-text); font-weight: 600; flex-shrink: 0; }
+    .text-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--color-accent-text); text-underline-offset: 0.2em; }
+    .text-link:hover { color: var(--color-ink); }
+
+    /* Cards: the browser tools and the audiences */
+    .cards { list-style: none; margin: var(--space-2xl) 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-columns); }
+    @media (min-width: 48rem) { .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cards.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (min-width: 72rem) { .cards.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .card { display: flex; flex-direction: column; height: 100%; background: var(--color-paper); border: 1px solid var(--color-rule); border-radius: var(--radius-surface); overflow: hidden; }
+    .tint .card { background: var(--color-paper); }
+    .card img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; border-bottom: 1px solid var(--color-rule); background: var(--color-paper-3); }
+    .card-body { display: flex; flex-direction: column; flex: 1; padding: var(--space-lg); }
+    .card h3 { margin: 0; font-size: var(--type-lg); font-weight: 600; line-height: 1.25; }
+    .card .ticks { margin-top: var(--space-md); gap: var(--space-xs); font-size: var(--type-sm); }
+    .card dl.spec { margin-top: var(--space-lg); }
+    .card .card-foot { margin-top: auto; padding-top: var(--space-lg); }
+    .who-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-accent-text); margin-bottom: var(--space-md); }
+    .card .card-text { margin-top: var(--space-xs); color: var(--color-ink-2); font-size: var(--type-sm); }
 
     ol.steps { list-style: none; margin: var(--space-xl) 0 0; padding: 0; }
     ol.steps > li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--space-lg); padding: var(--space-lg) 0; border-top: 1px solid var(--color-rule); }
     ol.steps > li:last-child { border-bottom: 1px solid var(--color-rule); }
     .step-n { font-family: var(--font-display); font-size: var(--type-2xl); color: var(--color-accent-text); line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
     .step-title { margin: 0; font-size: var(--type-lg); font-weight: 600; }
+    .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xl); align-items: start; }
+    @media (min-width: 64rem) { .split { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); } }
 
     .faq-list { display: grid; gap: var(--space-sm); margin-top: var(--space-xl); }
-    details.faq { background: var(--color-paper-2); border: 1px solid var(--color-rule); border-radius: var(--radius-surface); padding: 0 var(--space-lg); }
+    details.faq { background: var(--color-paper); border: 1px solid var(--color-rule); border-radius: var(--radius-surface); padding: 0 var(--space-lg); }
     details.faq summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: 56px; cursor: pointer; list-style: none; font-weight: 600; }
     details.faq summary::-webkit-details-marker { display: none; }
     details.faq summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-control); }
@@ -90,131 +116,112 @@ import { FREE_BETA_FAQ } from '../../core/config/free-beta';
     details.faq[open] .faq-chevron { transform: rotate(180deg); }
     details.faq p { padding: 0 0 var(--space-lg); color: var(--color-ink-2); }
     details.faq p:has(+ .faq-more) { padding-bottom: var(--space-2xs); }
-    details.faq .faq-more .text-link { margin-top: 0; }
 
-    /* Closing block */
-    .closing { background: var(--color-paper); color: var(--color-ink); padding: var(--space-3xl) 0 var(--space-xl); }
-    .closing a { color: inherit; }
-    .foot-mail { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: 0.2em; }
-    .closing .ui-btn--primary { color: var(--color-accent-ink); white-space: nowrap; }
-    .pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2xl); }
-    @media (min-width: 64rem) { .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    .wordmark { margin: var(--space-3xl) 0 0; text-align: center; font-family: var(--font-display); font-weight: 500; line-height: 1; letter-spacing: -0.03em; font-size: clamp(2.5rem, 12vw, 9rem); color: var(--color-ink-2); user-select: none; overflow-wrap: anywhere; }
-    .foot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xl); margin-top: var(--space-2xl); padding-top: var(--space-xl); border-top: 1px solid var(--color-rule); }
-    @media (min-width: 48rem) { .foot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-    .foot-title { margin: 0 0 var(--space-xs); font-size: var(--type-sm); color: var(--color-muted); }
-    .foot-grid ul { list-style: none; margin: 0; padding: 0; }
-    .foot-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-size: var(--type-sm); color: var(--color-ink-2); text-underline-offset: 0.2em; }
-    button.foot-link { background: none; border: 0; padding: 0; font-family: inherit; cursor: pointer; text-align: start; }
-    .foot-link:hover { color: var(--color-ink); text-decoration: underline; }
-    .legal { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-sm); margin-top: var(--space-xl); padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); font-size: var(--type-xs); color: var(--color-muted); }
-    .closing a:focus-visible, .foot-link:focus-visible, .text-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+    /* Closing call to action: the dark panel again */
+    .cta { padding: var(--space-3xl) var(--space-sm) 0; }
+    .cta-panel { background: var(--color-paper); color: var(--color-ink); border-radius: var(--radius-surface); padding: var(--space-3xl) var(--gutter); text-align: center; }
+    .cta-panel h2.serif { margin-inline: auto; }
+    .cta-panel .body { color: var(--color-ink-2); margin-inline: auto; }
+
+    .text-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+
+    @media (max-width: 40rem) { .showcase { margin-top: calc(-1 * var(--space-4xl)); } }
+    @media (prefers-reduced-motion: reduce) { details.faq .faq-chevron { transition: none; } }
   `],
   template: `
     <div class="page hm hm-on-light">
       <app-public-header />
 
-      <!-- Hero: the headline, one sentence, the actions, and the real output -->
-      <section class="hero hm-on-dark" aria-labelledby="hero-title">
-        <div class="wrap hero-grid">
-          <div>
-            <h1 id="hero-title" class="serif">Turn your stories into captivating videos.</h1>
-            <p class="lead">Transform written stories into narrated videos with automatically generated scenes.</p>
-            <div class="actions">
-              <a routerLink="/story" class="ui-btn ui-btn--primary">Create my first video</a>
-              <a href="#story" class="ui-btn ui-btn--secondary">See how it works</a>
-            </div>
-          </div>
-          <div class="hero-visual">
-            <app-hero-scene />
-          </div>
-        </div>
-      </section>
-
-      <!-- Facts: stated once, in figures -->
-      <section class="facts" aria-label="Story to video at a glance">
-        <div class="wrap">
-          <dl>
-            <div><dt>Scenes per story</dt><dd>2 to 10</dd></div>
-            <div><dt>Video length</dt><dd>Up to 90 seconds</dd></div>
-            <div><dt>Output</dt><dd>1080×1920 MP4</dd></div>
-            <div><dt>Price</dt><dd>Free during beta</dd></div>
-          </dl>
-        </div>
-      </section>
+      <app-landing-hero />
 
       <main>
-        <!-- DEMO: the whole studio in one minute, loaded only when played -->
-        <section id="demo" class="section scroll-mt-24" aria-labelledby="demo-heading">
-          <div class="wrap demo-wrap">
-            <h2 id="demo-heading" class="serif">Watch the demo.</h2>
-            <p class="body">A short tour of every tool in the studio: quiz videos, AI Shorts, story to video and the three tools that run in your browser.</p>
-            <div class="demo-player"><app-demo-video /></div>
+        <!-- DEMO: framed under the hero, loaded only when played -->
+        <section id="demo" class="showcase scroll-mt-24" aria-labelledby="demo-heading">
+          <div class="wrap">
+            <h2 id="demo-heading" class="sr-only">Watch the demo</h2>
+            <div class="frame"><app-demo-video /></div>
           </div>
         </section>
 
-        <!-- STORY: the flagship -->
-        <section id="story" class="section scroll-mt-24" aria-labelledby="story-heading">
-          <div class="wrap split reveal" appReveal>
-            <div>
-              <h2 id="story-heading" class="serif">A written story, turned into a narrated video.</h2>
-              <p class="body">
-                Paste a short story. A language model breaks it into scenes, writes the narration and searches for a
-                matching photo or clip for each one. You review every scene, swap any picture, then render the video.
-              </p>
-              <a routerLink="/features/story-video" class="text-link">See how story to video works</a>
-              <a href="#format" class="text-link" style="display:flex;margin-top:0">Making a quiz video instead? See the file format</a>
-            </div>
-            <div>
-              <ul class="ticks" style="margin-top:0">
-                <li>A story of 30 to 5000 characters, planned into 2 to 10 scenes</li>
-                <li>Stock photos and clips from Pexels and Pixabay, yours to swap</li>
-                <li>Narration by Amazon Polly in the story's own language</li>
-                <li>You confirm every scene and picture before anything renders</li>
-              </ul>
-              <dl class="spec">
-                <div><dt>Output</dt><dd>1080×1920 MP4</dd></div>
-                <div><dt>Length</dt><dd>Up to 90 seconds</dd></div>
-              </dl>
-            </div>
+        <!-- Facts: stated once, in figures -->
+        <section class="facts" aria-label="The studio at a glance">
+          <div class="wrap">
+            <dl>
+              <div><dt>Tools in one studio</dt><dd>7</dd></div>
+              <div><dt>Story videos</dt><dd>Up to 90 seconds</dd></div>
+              <div><dt>Shorts from</dt><dd>Up to 1 hour</dd></div>
+              <div><dt>Price</dt><dd>Free during beta</dd></div>
+            </dl>
           </div>
-          <figure class="wrap shot reveal" appReveal>
-            <img
-              src="landing/story-editor.webp"
-              width="1280"
-              height="860"
-              loading="lazy"
-              decoding="async"
-              alt="The Story editor in Indifferent: a video plan with its opening line, the first of six scenes, a stock clip of two rowing boats, and the narration text ready to edit."
-            />
-            <figcaption>The Story editor, with a plan made from a short sample story. Each scene has a stock clip you can replace and narration you can edit.</figcaption>
-          </figure>
         </section>
 
-        <!-- QUIZ: the plain text file -->
-        <section id="format" class="section tint scroll-mt-24" aria-labelledby="format-heading">
-          <div class="wrap split reveal" appReveal>
-            <div>
-              <h2 id="format-heading" class="serif">Quiz videos start as a plain text file.</h2>
-              <p class="body">
-                No special editor, no spreadsheet, no formatting to clean up. Number the questions, list the options, and mark the answer.
-                Numbering, bulleted options and tab-indented answers are all detected.
-              </p>
-              <p class="body" style="margin-top:var(--space-xs)">
-                The answer can be marked on its own line, or on the option itself with a trailing <span>*</span>.
-              </p>
-              <ul class="ticks">
-                <li>Up to 5 MB, plain text only</li>
-                <li>Multiple correct answers supported</li>
-                <li>One question per slide, with an answer reveal</li>
-              </ul>
-              <div class="actions" style="margin-top:var(--space-lg)">
-                <a routerLink="/features/txt-to-video-quiz" class="ui-btn ui-btn--secondary">See the quiz video feature</a>
-                <a routerLink="/blog/quiz-file-format-guide" class="text-link" style="margin-top:0">Read the format guide</a>
+        <!-- TOOLS: one row each -->
+        <section class="section tint" aria-labelledby="tools-heading">
+          <div class="wrap">
+            <div class="intro reveal" appReveal>
+              <h2 id="tools-heading" class="serif">One studio for every kind of video.</h2>
+              <p class="body">Start from a story, a file of questions or a long recording. You check the plan, Indifferent does the editing.</p>
+            </div>
+
+            <!-- STORY: the flagship -->
+            <article id="story" class="feature scroll-mt-24 reveal" appReveal aria-labelledby="story-heading">
+              <div>
+                <p class="tag"><svg lucideIcon="clapperboard" [size]="18" aria-hidden="true"></svg>Story to video</p>
+                <h3 id="story-heading" class="serif">A written story, turned into a narrated video.</h3>
+                <p class="body">
+                  Paste a short story. A language model breaks it into scenes, writes the narration and searches for a
+                  matching photo or clip for each one. You review every scene, swap any picture, then render the video.
+                </p>
+                <ul class="ticks">
+                  <li>A story of 30 to 5000 characters, planned into 2 to 10 scenes</li>
+                  <li>Stock photos and clips from Pexels and Pixabay, yours to swap</li>
+                  <li>Narration by Amazon Polly in the story's own language</li>
+                  <li>You confirm every scene and picture before anything renders</li>
+                </ul>
+                <dl class="spec">
+                  <div><dt>Output</dt><dd>1080×1920 MP4</dd></div>
+                  <div><dt>Length</dt><dd>Up to 90 seconds</dd></div>
+                </dl>
+                <div class="row-actions">
+                  <a routerLink="/story" class="ui-btn ui-btn--secondary">Paste a story</a>
+                  <a routerLink="/features/story-video" class="text-link">See how story to video works</a>
+                </div>
               </div>
-            </div>
-            <div class="code">
-              <pre><code>1. What is the capital of France?
+              <figure class="shot">
+                <img
+                  src="landing/story-editor.webp"
+                  width="1280"
+                  height="860"
+                  loading="lazy"
+                  decoding="async"
+                  alt="The Story editor in Indifferent: a video plan with its opening line, the first of six scenes, a stock clip of two rowing boats, and the narration text ready to edit."
+                />
+                <figcaption>The Story editor, with a plan made from a short sample story. Each scene has a stock clip you can replace and narration you can edit.</figcaption>
+              </figure>
+            </article>
+
+            <!-- QUIZ: the plain text file -->
+            <article id="format" class="feature flip scroll-mt-24 reveal" appReveal aria-labelledby="format-heading">
+              <div>
+                <p class="tag"><svg lucideIcon="file-text" [size]="18" aria-hidden="true"></svg>Quiz videos</p>
+                <h3 id="format-heading" class="serif">Quiz videos start as a plain text file.</h3>
+                <p class="body">
+                  No special editor, no spreadsheet, no formatting to clean up. Number the questions, list the options, and mark the answer.
+                  Numbering, bulleted options and tab-indented answers are all detected. The answer can be marked on its own line,
+                  or on the option itself with a trailing <span>*</span>.
+                </p>
+                <ul class="ticks">
+                  <li>Up to 5 MB, plain text only</li>
+                  <li>Multiple correct answers supported</li>
+                  <li>One question per slide, with an answer reveal</li>
+                </ul>
+                <div class="row-actions">
+                  <a routerLink="/projects/new" class="ui-btn ui-btn--secondary">Create a quiz video</a>
+                  <a routerLink="/features/txt-to-video-quiz" class="text-link">See the quiz video feature</a>
+                </div>
+              </div>
+              <div class="code">
+                <pre><code>1. What is the capital of France?
 A. London
 B. Paris
 C. Berlin
@@ -227,20 +234,14 @@ B. Jupiter
 C. Mars
 D. Saturn
 Answer: C</code></pre>
-            </div>
-          </div>
-        </section>
+              </div>
+            </article>
 
-        <!-- THE REST OF THE STUDIO -->
-        <section class="section" aria-labelledby="tools-heading">
-          <div class="wrap reveal" appReveal>
-            <h2 id="tools-heading" class="serif">Two more tools in the studio.</h2>
-            <p class="body">
-              One turns a long video into clips, and the other watermarks a file without ever touching a server.
-            </p>
-            <div class="split" style="margin-top:var(--space-2xl)">
-              <article>
-                <h3 class="serif">AI Shorts generator: a long video, cut into ranked vertical clips.</h3>
+            <!-- SHORTS -->
+            <article id="shorts" class="feature scroll-mt-24 reveal" appReveal aria-labelledby="shorts-heading">
+              <div>
+                <p class="tag"><svg lucideIcon="scissors" [size]="18" aria-hidden="true"></svg>AI Shorts</p>
+                <h3 id="shorts-heading" class="serif">A long video, cut into ranked vertical clips.</h3>
                 <p class="body">
                   Drop in a podcast, an interview or a lecture. It is transcribed word by word, a language model picks
                   the strongest moments from the transcript, and the top ones are rendered as 9:16 clips with captions burned in.
@@ -256,33 +257,114 @@ Answer: C</code></pre>
                   <div><dt>Output</dt><dd>1080×1920 MP4</dd></div>
                   <div><dt>Codec</dt><dd>H.264 + AAC, 30fps</dd></div>
                 </dl>
-                <a routerLink="/shorts-maker" class="ui-btn ui-btn--secondary" style="margin-top:var(--space-lg)">Open the Shorts generator</a>
-              </article>
-              <article>
-                <h3 class="serif">Watermark tool: your mark on any image or video, in your browser.</h3>
-                <p class="body">
-                  Stamp a text or logo watermark, drag it where you want it, and export. The file never
-                  leaves your device, so there is no upload and no account.
-                </p>
-                <ul class="ticks">
-                  <li>Text in 10 typefaces, or your own logo image</li>
-                  <li>Size, opacity, colour and rotation, all adjustable</li>
-                  <li>Crop guides for 16:9, 9:16 and 1:1 on the preview</li>
-                  <li>Images out at full resolution as PNG or JPEG</li>
-                  <li>Video out as MP4, rendered on your own machine</li>
-                </ul>
-                <dl class="spec">
-                  <div><dt>Accepts</dt><dd>JPG, PNG, WebP, MP4, WebM, MOV</dd></div>
-                  <div><dt>Uploads</dt><dd>Nothing, ever</dd></div>
-                </dl>
-                <a routerLink="/tools/add-watermark" class="ui-btn ui-btn--secondary" style="margin-top:var(--space-lg)">Open the watermark tool</a>
-              </article>
+                <div class="row-actions">
+                  <a routerLink="/shorts-maker" class="ui-btn ui-btn--secondary">Open the Shorts generator</a>
+                  <a routerLink="/features/ai-shorts" class="text-link">How AI Shorts works</a>
+                </div>
+              </div>
+              <figure class="shot">
+                <img src="/screenshots/tools-shorts.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The AI Shorts page, where you drop in a long video or audio file" />
+              </figure>
+            </article>
+          </div>
+        </section>
+
+        <!-- BROWSER TOOLS -->
+        <section id="browser-tools" class="section scroll-mt-24" aria-labelledby="browser-heading">
+          <div class="wrap">
+            <div class="intro reveal" appReveal>
+              <h2 id="browser-heading" class="serif">Three tools that run in your browser.</h2>
+              <p class="body">Free, with no account. Your files never leave your device.</p>
             </div>
+            <ul class="cards three">
+              <li>
+                <article class="card">
+                  <img src="/screenshots/tools-watermark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The watermark editor: a quiz slide with a text watermark in the preview, and the watermark settings beside it" />
+                  <div class="card-body">
+                    <h3>Watermark tool</h3>
+                    <p class="card-text">Stamp a text or logo watermark, drag it where you want it, and export. There is no upload and no account.</p>
+                    <ul class="ticks">
+                      <li>Text in 10 typefaces, or your own logo image</li>
+                      <li>Size, opacity, colour and rotation, all adjustable</li>
+                      <li>Video out as MP4, rendered on your own machine</li>
+                    </ul>
+                    <dl class="spec">
+                      <div><dt>Accepts</dt><dd>JPG, PNG, WebP, MP4, WebM, MOV</dd></div>
+                      <div><dt>Uploads</dt><dd>Nothing, ever</dd></div>
+                    </dl>
+                    <div class="card-foot">
+                      <a routerLink="/tools/add-watermark" class="ui-btn ui-btn--secondary">Open the watermark tool</a>
+                      <a routerLink="/features/watermark" class="text-link" style="margin-left:var(--space-sm)">Details</a>
+                    </div>
+                  </div>
+                </article>
+              </li>
+              <li>
+                <article class="card">
+                  <img src="/screenshots/tools-infographic.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The infographic maker: a key points infographic in the preview, and the template, size and colour choices beside it" />
+                  <div class="card-body">
+                    <h3>Infographic maker</h3>
+                    <p class="card-text">{{ infographic.templates }} templates, charts from your own numbers and icons you can drag.</p>
+                    <ul class="ticks">
+                      <li>Key points, steps, timelines, charts, flow charts and mind maps</li>
+                      <li>{{ infographic.sizes.length }} sizes, from portrait to landscape</li>
+                      <li>{{ infographic.exports.join(', ') }} download</li>
+                    </ul>
+                    <div class="card-foot">
+                      <a routerLink="/tools/infographic-maker" class="ui-btn ui-btn--secondary">Open the infographic maker</a>
+                      <a routerLink="/features/infographic-maker" class="text-link" style="margin-left:var(--space-sm)">Details</a>
+                    </div>
+                  </div>
+                </article>
+              </li>
+              <li>
+                <article class="card">
+                  <img src="/screenshots/tools-merge-video.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The merge video tool: three clips in order, the preview of the joined video, and the shape, fit, resolution and music settings" />
+                  <div class="card-body">
+                    <h3>Merge videos</h3>
+                    <p class="card-text">Join videos and photos into one MP4, in any order, with music and a crossfade.</p>
+                    <ul class="ticks">
+                      <li>Up to {{ merge.maxFiles }} files, in any order</li>
+                      <li>{{ merge.shapes.join(', ') }}</li>
+                      <li>{{ merge.resolutions.join(' or ') }} MP4</li>
+                    </ul>
+                    <div class="card-foot">
+                      <a routerLink="/tools/merge-video" class="ui-btn ui-btn--secondary">Open the merge tool</a>
+                      <a routerLink="/features/merge-video" class="text-link" style="margin-left:var(--space-sm)">Details</a>
+                    </div>
+                  </div>
+                </article>
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- WHO -->
+        <section id="who" class="section tint scroll-mt-24" aria-labelledby="who-heading">
+          <div class="wrap">
+            <div class="intro reveal" appReveal>
+              <h2 id="who-heading" class="serif">Made for people who start with words.</h2>
+              <p class="body">No timeline to learn and no editing skills needed.</p>
+            </div>
+            <ul class="cards four">
+              @for (u of useCases; track u.title) {
+                <li>
+                  <article class="card">
+                    <div class="card-body">
+                      <span class="who-icon"><svg [lucideIcon]="u.icon" [size]="22" aria-hidden="true"></svg></span>
+                      <h3>{{ u.title }}</h3>
+                      <p class="card-text">{{ u.text }}</p>
+                      <div class="card-foot"><a [routerLink]="u.href" class="text-link">{{ u.cta }}</a></div>
+                    </div>
+                  </article>
+                </li>
+              }
+            </ul>
           </div>
         </section>
 
         <!-- PROCESS -->
-        <section id="process" class="section tint scroll-mt-24" aria-labelledby="process-heading">
+        <section id="process" class="section scroll-mt-24" aria-labelledby="process-heading">
           <div class="wrap split">
             <div class="reveal" appReveal style="order:2">
               <app-flipbook />
@@ -303,26 +385,6 @@ Answer: C</code></pre>
                 }
               </ol>
             </div>
-          </div>
-        </section>
-
-        <!-- WHO -->
-        <section id="who" class="section scroll-mt-24" aria-labelledby="who-heading">
-          <div class="wrap reveal" appReveal>
-            <h2 id="who-heading" class="serif">Where a quiz video fits.</h2>
-            <ul class="rows">
-              @for (u of useCases; track u.title) {
-                <li>
-                  <a [routerLink]="u.href" class="row-link">
-                    <span>
-                      <span class="row-title">{{ u.title }}</span>
-                      <span class="row-text">{{ u.text }}</span>
-                    </span>
-                    <span class="row-cta">{{ u.cta }}</span>
-                  </a>
-                </li>
-              }
-            </ul>
           </div>
         </section>
       </main>
@@ -348,92 +410,24 @@ Answer: C</code></pre>
         </div>
       </section>
 
-      <!-- Closing: journal, who runs this, footer -->
-      <section class="closing hm-on-dark">
-        <div class="wrap">
-          <div class="pair">
-            <div>
-              <h2 class="serif">Read the journal.</h2>
-              <p class="body">
-                Guides to the tools: how AI clipping works, how to format a quiz file, how to watermark in your browser, and which video format to export.
-                There is no email list. New articles show up in the journal and in an RSS feed.
-              </p>
-              <p class="actions">
-                <a routerLink="/blog" class="ui-btn ui-btn--primary">Open the journal</a>
-                <a href="/feed.xml" class="ui-btn ui-btn--secondary">RSS feed</a>
-              </p>
-            </div>
-            <div>
-              <h2 class="serif">Who runs this.</h2>
-              <p class="body">
-                Indifferent is built and maintained by one developer. It is in beta, free to use, and there is no sales team behind it.
-                If something breaks, you can reach the person who wrote it.
-              </p>
-              <p class="body">
-                <a href="mailto:support@indifferent.fun" class="foot-mail">support&#64;indifferent.fun</a>
-              </p>
-            </div>
+      <!-- Closing call to action -->
+      <section class="cta" aria-labelledby="cta-heading">
+        <div class="cta-panel hm-on-dark">
+          <h2 id="cta-heading" class="serif">Your next video starts with words you already have.</h2>
+          <p class="body">Paste a story and get a plan of scenes in about a minute. It is free during beta.</p>
+          <div class="hero-actions">
+            <a routerLink="/story" class="ui-btn ui-btn--primary">Create my first video</a>
+            <a routerLink="/tools" class="ui-btn ui-btn--secondary">See all tools</a>
           </div>
-
-          <footer>
-            <p class="wordmark" aria-hidden="true">Indifferent</p>
-            <div class="foot-grid">
-              <div>
-                <p class="foot-title">Product</p>
-                <ul>
-                  <li><a href="#process" class="foot-link">How it works</a></li>
-                  <li><a routerLink="/blog" class="foot-link">Journal</a></li>
-                  <li><a routerLink="/features/watermark" class="foot-link">Watermark tool</a></li>
-                  <li><a routerLink="/features/infographic-maker" class="foot-link">Infographic maker</a></li>
-                  <li><a routerLink="/features/merge-video" class="foot-link">Merge videos</a></li>
-                  <li><a routerLink="/features/ai-shorts" class="foot-link">AI Shorts generator</a></li>
-                  <li><a routerLink="/features/story-video" class="foot-link">Story to video</a></li>
-                  <li><a routerLink="/features/txt-to-video-quiz" class="foot-link">TXT to quiz video</a></li>
-                </ul>
-              </div>
-              <div>
-                <p class="foot-title">Studio</p>
-                <ul>
-                  <li><a routerLink="/about" class="foot-link">About</a></li>
-                  <li><a routerLink="/contact" class="foot-link">Contact</a></li>
-                  <li><a routerLink="/blog/quiz-file-format-guide" class="foot-link">Format guide</a></li>
-                </ul>
-              </div>
-              <div>
-                <p class="foot-title">Legal</p>
-                <ul>
-                  <li><a routerLink="/privacy" class="foot-link">Privacy</a></li>
-                  <li><a routerLink="/terms" class="foot-link">Terms</a></li>
-                  <li><button type="button" class="foot-link" (click)="openCookiePreferences($event)">Cookie preferences</button></li>
-                </ul>
-              </div>
-              <div>
-                <p class="foot-title">Start</p>
-                <a routerLink="/login" class="ui-btn ui-btn--primary">Start creating</a>
-                <p class="muted" style="margin-top:var(--space-md);font-size:var(--type-sm)">Stories, quizzes and clips in, video out.</p>
-              </div>
-            </div>
-            <div class="legal">
-              <span>© {{ currentYear }} Indifferent. All rights reserved.</span>
-              <a href="mailto:support@indifferent.fun" class="foot-mail">support&#64;indifferent.fun</a>
-            </div>
-          </footer>
         </div>
       </section>
+
+      <app-landing-closing />
     </div>
   `,
 })
 export class LandingComponent implements OnInit {
   private readonly document = inject(DOCUMENT);
-  private readonly consent = inject(CookieConsentService);
-
-  /** Reopens the cookie choices; focus comes back to this button when the panel closes. */
-  openCookiePreferences(event: Event): void {
-    this.consent.openPreferences(event.currentTarget as HTMLElement);
-  }
-
-
-  currentYear = new Date().getFullYear();
 
   faqs: { q: string; a: string; link?: { label: string; path: string } }[] = [
     { q: 'What file do I need?', a: 'A plain text (.txt) file containing your multiple-choice questions. Number each question, list the options, and mark the answer. Numbered, bulleted and tab-indented formats are all detected, so you do not have to clean up your formatting first.' },
@@ -528,10 +522,13 @@ export class LandingComponent implements OnInit {
       body: 'We render the MP4 for you. Download it, watermark it if you like, and post it to YouTube.',
     },
   ];
+  protected readonly infographic = I;
+  protected readonly merge = M;
+
   useCases = [
-    { title: 'YouTube quiz shows', text: 'Faceless quiz channels: upload a file, publish the video.', href: '/blog/quiz-videos-youtube', cta: 'Read the guide' },
-    { title: 'Lesson recaps', text: 'Turn revision questions into a video students can replay.', href: '/blog/educational-video-best-practices', cta: 'Read the guide' },
-    { title: 'Trivia nights', text: 'Run a round straight from a text file of questions.', href: '/blog/quiz-file-format-guide', cta: 'See the format' },
-    { title: 'Staff training', text: 'Check understanding with multiple-choice questions.', href: '/features/txt-to-video-quiz', cta: 'See the feature' },
+    { icon: 'square-play', title: 'Shorts, Reels and TikTok creators', text: 'Cut a podcast, stream or interview into ranked vertical clips with captions burned in.', href: '/features/ai-shorts', cta: 'See AI Shorts' },
+    { icon: 'pencil', title: 'Storytellers and story channels', text: 'History, mythology or motivation: paste the story, check each scene, publish the video.', href: '/features/story-video', cta: 'See story to video' },
+    { icon: 'file-text', title: 'Educators and quiz makers', text: 'Turn revision questions into a narrated video students can replay.', href: '/blog/educational-video-best-practices', cta: 'Read the guide' },
+    { icon: 'share-2', title: 'Quiz channels and trivia nights', text: 'Faceless quiz shows and trivia rounds, straight from a text file of questions.', href: '/blog/quiz-videos-youtube', cta: 'Read the guide' },
   ];
 }

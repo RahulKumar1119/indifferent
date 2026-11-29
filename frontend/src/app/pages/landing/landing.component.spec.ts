@@ -4,17 +4,16 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { PRODUCT_FACTS, shortsLengthLabel } from '../../core/config/product-facts';
 import { FlipbookComponent } from './flipbook.component';
-import { HeroSceneComponent } from './hero-scene.component';
+import { LucideClapperboard, LucideFileText, LucidePencil, LucideScissors, LucideShare2, LucideSquarePlay, provideLucideIcons } from '@lucide/angular';
 import { LandingComponent } from './landing.component';
 
 describe('LandingComponent', () => {
   beforeEach(async () => {
-    // The 3D hero and the flipbook load three.js and page-flip on demand and are pure
-    // decoration. The copy, links and markup are what these tests check, so both are
-    // swapped for plain custom elements.
-    TestBed.configureTestingModule({ imports: [LandingComponent], providers: [provideRouter([])] });
+    // The flipbook loads page-flip on demand and is pure decoration. The copy, links and
+    // markup are what these tests check, so it is swapped for a plain custom element.
+    TestBed.configureTestingModule({ imports: [LandingComponent], providers: [provideRouter([]), provideLucideIcons(LucideClapperboard, LucideFileText, LucidePencil, LucideScissors, LucideShare2, LucideSquarePlay)] });
     TestBed.overrideComponent(LandingComponent, {
-      remove: { imports: [FlipbookComponent, HeroSceneComponent] },
+      remove: { imports: [FlipbookComponent] },
       add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
     });
     await TestBed.compileComponents();
@@ -189,9 +188,9 @@ describe('LandingComponent', () => {
 
 describe('LandingComponent positioning', () => {
   beforeEach(async () => {
-    TestBed.configureTestingModule({ imports: [LandingComponent], providers: [provideRouter([])] });
+    TestBed.configureTestingModule({ imports: [LandingComponent], providers: [provideRouter([]), provideLucideIcons(LucideClapperboard, LucideFileText, LucidePencil, LucideScissors, LucideShare2, LucideSquarePlay)] });
     TestBed.overrideComponent(LandingComponent, {
-      remove: { imports: [FlipbookComponent, HeroSceneComponent] },
+      remove: { imports: [FlipbookComponent] },
       add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
     });
     await TestBed.compileComponents();
@@ -231,6 +230,44 @@ describe('LandingComponent positioning', () => {
     expect(render().textContent).not.toMatch(/[\u2197\u2192]/);
   });
 
+  it('offers three ways in from the hero, as links and not as a form', () => {
+    const hero = render().querySelector('section[aria-labelledby="hero-title"]')!;
+    const starter = hero.querySelector('nav[aria-label="Start a video"]')!;
+    const hrefs = Array.from(starter.querySelectorAll('a.start')).map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(['/story', '/projects/new', '/shorts']);
+    for (const href of ['/tools/add-watermark', '/tools/infographic-maker', '/tools/merge-video']) {
+      expect(starter.querySelector(`a[href="${href}"]`)).withContext(href).not.toBeNull();
+    }
+    expect(hero.querySelector('form, input, textarea')).toBeNull();
+  });
+
+  it('puts the demo video right under the hero and links to it', () => {
+    const page = render();
+    expect(page.querySelector('section[aria-labelledby="hero-title"] a[href="#demo"]')).not.toBeNull();
+    const demo = page.querySelector('#demo')!;
+    expect(demo.querySelector('app-demo-video')).not.toBeNull();
+    expect(page.querySelector('main')!.firstElementChild).toBe(demo);
+  });
+
+  it('shows the three browser tools with their real screenshots', () => {
+    const tools = render().querySelector('#browser-tools')!;
+    const srcs = Array.from(tools.querySelectorAll('img')).map((i) => i.getAttribute('src'));
+    expect(srcs).toEqual(['/screenshots/tools-watermark.webp', '/screenshots/tools-infographic.webp', '/screenshots/tools-merge-video.webp']);
+    for (const img of Array.from(tools.querySelectorAll('img'))) expect(img.getAttribute('alt')!.length).withContext(img.src).toBeGreaterThan(30);
+    expect(tools.textContent).toContain(`${PRODUCT_FACTS.infographic.templates} templates`);
+    expect(tools.textContent).toContain(`Up to ${PRODUCT_FACTS.mergeVideo.maxFiles} files`);
+  });
+
+  it('ends with one call to action into the story flow', () => {
+    const cta = render().querySelector('section[aria-labelledby="cta-heading"]')!;
+    expect(cta.querySelector('a[href="/story"]')?.textContent?.trim()).toBe('Create my first video');
+  });
+
+  it('invents no testimonials, customer logos or user counts', () => {
+    const text = render().textContent!;
+    expect(text).not.toMatch(/trusted by|testimonial|customers|million|\d+k\+? (creators|users)/i);
+  });
+
   it('gives every section a heading that names it', () => {
     const page = render();
     for (const section of Array.from(page.querySelectorAll('section[aria-labelledby]'))) {
@@ -242,9 +279,9 @@ describe('LandingComponent positioning', () => {
 
 describe('LandingComponent product screenshot', () => {
   it('shows the real Story editor capture with its size, alt text and a caption', async () => {
-    TestBed.configureTestingModule({ imports: [LandingComponent], providers: [provideRouter([])] });
+    TestBed.configureTestingModule({ imports: [LandingComponent], providers: [provideRouter([]), provideLucideIcons(LucideClapperboard, LucideFileText, LucidePencil, LucideScissors, LucideShare2, LucideSquarePlay)] });
     TestBed.overrideComponent(LandingComponent, {
-      remove: { imports: [FlipbookComponent, HeroSceneComponent] },
+      remove: { imports: [FlipbookComponent] },
       add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
     });
     await TestBed.compileComponents();
