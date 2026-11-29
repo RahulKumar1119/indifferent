@@ -197,16 +197,35 @@ func TestStoryFormats_AStoryCannotGetABackground(t *testing.T) {
 	}
 }
 
-func TestStoryVideos_AFormatPlanIsNotRenderedYet(t *testing.T) {
+func TestStoryVideos_AFormatPlanBecomesAJobWithAVoicePerSpeaker(t *testing.T) {
 	e := newSVEnv(t)
 	plan := dialogueResult().Plan
 	plan.Background = &storyplan.MediaRef{Provider: "pexels", Type: "video", ID: "555"}
 	e.seedPlan(svGoogleUser, svPlanA, 1, storyPlanReady, &plan)
+	resp := e.do("POST", "/story-videos", createBody(svPlanA, 1, `,"voices":["Matthew","Amy"]`), svGoogleUser)
+	if resp.StatusCode != 202 {
+		t.Fatalf("status %d body %s", resp.StatusCode, resp.Body)
+	}
+	job := e.stored(svGoogleUser, decodeVideo(t, resp).JobID)
+	if job.Format != storyplan.FormatDialogue || strings.Join(job.Voices, ",") != "Matthew,Amy" || strings.Join(job.Speakers, ",") != "Sam,Riya" {
+		t.Fatalf("job %+v", job)
+	}
+	for i, s := range job.Scenes {
+		if s.Pick != *plan.Background {
+			t.Fatalf("scene %d plays %+v", i+1, s.Pick)
+		}
+	}
+}
+
+func TestStoryVideos_AFormatPlanNeedsABackground(t *testing.T) {
+	e := newSVEnv(t)
+	plan := dialogueResult().Plan
+	e.seedPlan(svGoogleUser, svPlanA, 1, storyPlanReady, &plan)
 	resp := e.do("POST", "/story-videos", createBody(svPlanA, 1, ""), svGoogleUser)
-	if resp.StatusCode != 409 || decodeErr(t, resp).Code != "FORMAT_NOT_READY" {
+	if resp.StatusCode != 400 || decodeErr(t, resp).Code != "MISSING_BACKGROUND" {
 		t.Fatalf("status %d body %s", resp.StatusCode, resp.Body)
 	}
 	if e.puts != 0 || len(e.starts) != 0 {
-		t.Fatal("a job was made for a format the renderer cannot draw")
+		t.Fatal("a refused video did something")
 	}
 }
