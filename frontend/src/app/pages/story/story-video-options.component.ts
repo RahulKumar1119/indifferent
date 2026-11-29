@@ -6,6 +6,8 @@ import { languageName, voiceNote } from './story-video.models';
 export interface VideoOptions {
   voice: string;
   caption: CaptionStyleValue;
+  /** A dialogue's or a chat's two voices, in speaker order (#332). */
+  voices?: string[];
 }
 
 /**
@@ -47,7 +49,25 @@ export interface VideoOptions {
   template: `
     <div class="grid">
       <div>
-        @if (voices().length > 1) {
+        @if (speakers().length === 2 && voices().length > 1) {
+          @for (name of speakers(); track $index; let i = $index) {
+            <label [for]="'video-voice-' + (i + 1)" class="lbl" [style.margin-top]="i ? 'var(--space-sm)' : null">Voice for {{ name }}</label>
+            <select
+              [id]="'video-voice-' + (i + 1)"
+              [disabled]="disabled()"
+              (change)="setSpeakerVoice(i, $event)"
+              class="ui-field"
+              [attr.data-testid]="'speaker-voice-' + (i + 1)"
+            >
+              @for (v of voices(); track v) {
+                <option [value]="v" [selected]="v === speakerVoice(i)">{{ v }}</option>
+              }
+            </select>
+          }
+          @if (speakerVoice(0) === speakerVoice(1)) {
+            <p class="hint" data-testid="same-voice">Both speakers have the same voice. Choose two different ones so they can be told apart.</p>
+          }
+        } @else if (voices().length > 1) {
           <label for="video-voice" class="lbl">Voice</label>
           <p id="video-voice-hint" class="hint">
             Who reads the {{ language() === 'en' ? '' : languageName(language()) + ' ' }}narration.
@@ -72,17 +92,21 @@ export interface VideoOptions {
         }
       </div>
 
-      <div class="wide">
-        <p class="lbl" style="margin: 0">Captions</p>
-        <p id="video-caption-hint" class="hint">Burned into the video, in time with the narration.</p>
-        <app-caption-studio
-          idPrefix="video-cap"
-          [value]="value().caption"
-          [disabled]="disabled()"
-          [language]="language()"
-          (valueChange)="setCaption($event)"
-        />
-      </div>
+      @if (captions()) {
+        <div class="wide">
+          <p class="lbl" style="margin: 0">Captions</p>
+          <p id="video-caption-hint" class="hint">Burned into the video, in time with the narration.</p>
+          <app-caption-studio
+            idPrefix="video-cap"
+            [value]="value().caption"
+            [disabled]="disabled()"
+            [language]="language()"
+            (valueChange)="setCaption($event)"
+          />
+        </div>
+      } @else {
+        <p class="hint wide" data-testid="no-captions">A chat story has no captions: the messages are on screen as bubbles.</p>
+      }
     </div>
   `,
 })
@@ -93,6 +117,10 @@ export class StoryVideoOptionsComponent {
   readonly voices = input.required<string[]>();
   readonly value = input.required<VideoOptions>();
   readonly disabled = input(false);
+  /** A dialogue's or a chat's speaker names; each gets a voice of their own. */
+  readonly speakers = input<string[]>([]);
+  /** False for a chat story, which shows its words in bubbles instead. */
+  readonly captions = input(true);
   readonly valueChange = output<VideoOptions>();
 
   protected readonly languageName = languageName;
@@ -100,6 +128,16 @@ export class StoryVideoOptionsComponent {
 
   protected setVoice(event: Event): void {
     this.valueChange.emit({ ...this.value(), voice: (event.target as HTMLSelectElement).value });
+  }
+
+  protected speakerVoice(i: number): string {
+    return this.value().voices?.[i] ?? this.voices()[i] ?? this.voices()[0] ?? '';
+  }
+
+  protected setSpeakerVoice(i: number, event: Event): void {
+    const voices = [this.speakerVoice(0), this.speakerVoice(1)];
+    voices[i] = (event.target as HTMLSelectElement).value;
+    this.valueChange.emit({ ...this.value(), voice: voices[0], voices });
   }
 
   protected setCaption(caption: CaptionStyleValue): void {

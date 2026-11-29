@@ -17,6 +17,15 @@ export function videoBlocker(record: StoryPlanRecord, hasUnsavedChanges: boolean
   if (hasUnsavedChanges) {
     return 'Save your changes first. The video is made from the saved plan, not from what is on screen.';
   }
+  const plan = record.plan;
+  if (plan?.format && plan.format !== 'story') {
+    // A post, a dialogue or a chat has one background and no picture per line (#332).
+    if (!plan.background) return 'Choose a background for the video, then save.';
+    if (record.backgroundMedia?.status === 'unavailable') {
+      return "The background can't be used any more: the photo library no longer has it. Choose another, then save.";
+    }
+    return '';
+  }
   const scenes = record.plan?.scenes ?? [];
   const without = scenes.flatMap((s, i) => (s.media ? [] : [i + 1]));
   if (without.length > 0) {
