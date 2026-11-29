@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { PRODUCT_FACTS } from '../../core/config/product-facts';
 import { setCanonical, setJsonLd } from '../../shared/seo';
+import { DemoVideoComponent } from '../../shared/components/demo-video/demo-video.component';
 import { PublicHeaderComponent } from '../../shared/components/public-header/public-header.component';
 import { SiteFooterComponent } from '../../shared/components/site-footer/site-footer.component';
 
@@ -29,7 +30,7 @@ interface Tool {
 @Component({
   selector: 'app-tools',
   standalone: true,
-  imports: [RouterLink, LucideDynamicIcon, PublicHeaderComponent, SiteFooterComponent],
+  imports: [RouterLink, LucideDynamicIcon, PublicHeaderComponent, SiteFooterComponent, DemoVideoComponent],
   styles: [`
     :host { display: block; }
     .page { background: var(--color-paper-2); color: var(--color-ink); font-family: var(--font-body); min-height: 100dvh; -webkit-font-smoothing: antialiased; }
@@ -59,6 +60,10 @@ interface Tool {
     .points svg { flex: none; margin-top: 2px; color: var(--color-accent-text); }
     .actions { margin-top: auto; padding-top: var(--space-md); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); }
     .actions .ui-link { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--type-sm); }
+    .demo { margin-bottom: var(--space-2xl); }
+    .demo h2 { margin: 0; font-size: var(--type-xl); font-weight: 600; line-height: 1.2; }
+    .demo-text { margin: var(--space-2xs) 0 0; color: var(--color-ink-2); max-width: 60ch; }
+    .demo-player { margin-top: var(--space-md); max-width: 52rem; }
     .closing { margin-top: var(--space-2xl); padding: var(--space-xl) var(--space-lg); text-align: center; border-radius: var(--radius-surface); background: var(--color-paper); border: 1px solid var(--color-rule); }
     .closing p { margin: 0; }
     .closing .big { font-family: var(--font-display); font-size: var(--type-2xl); line-height: 1.1; }
@@ -75,6 +80,11 @@ interface Tool {
       </header>
       <main id="main">
         <div class="wrap">
+          <section class="demo" aria-labelledby="tools-demo-heading">
+            <h2 id="tools-demo-heading">See all seven tools in 74 seconds</h2>
+            <p class="demo-text">A narrated tour of the studio, from quiz videos and AI Shorts to the watermark tool, infographic maker and video merger that run in your browser.</p>
+            <div class="demo-player"><app-demo-video /></div>
+          </section>
           <ul class="grid">
             @for (tool of tools; track tool.id; let i = $index) {
               <li [class.wide]="i < 2" [attr.data-testid]="'tool-' + tool.id">

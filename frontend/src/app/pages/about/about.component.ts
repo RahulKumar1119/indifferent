@@ -2,6 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { PublicHeaderComponent } from '../../shared/components/public-header/public-header.component';
+import { DemoVideoComponent } from '../../shared/components/demo-video/demo-video.component';
 import { SiteFooterComponent } from '../../shared/components/site-footer/site-footer.component';
 import { setPageSeo } from '../../shared/seo';
 import { TEMPLATE_OPTIONS } from '../../shared/models';
@@ -10,7 +11,7 @@ import { PRODUCT_FACTS, joinAnd, shortsLengthLabel } from '../../core/config/pro
 @Component({
   selector: 'app-about',
   standalone: true,
-  imports: [RouterLink, PublicHeaderComponent, SiteFooterComponent],
+  imports: [RouterLink, PublicHeaderComponent, SiteFooterComponent, DemoVideoComponent],
   styles: [`
     :host { display: block; }
     .page { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); font-size: var(--type-md); line-height: 1.55; -webkit-font-smoothing: antialiased; }
@@ -68,6 +69,8 @@ import { PRODUCT_FACTS, joinAnd, shortsLengthLabel } from '../../core/config/pro
     ul.uses li { padding: var(--space-md) 0; border-bottom: 1px solid var(--color-rule); }
     ul.uses small { display: block; margin-top: var(--space-3xs); font-size: var(--type-sm); color: var(--color-muted); }
 
+    .demo-player { margin-top: var(--space-lg); max-width: 52rem; }
+
     .stack { background: var(--color-paper); color: var(--color-ink); padding: var(--space-3xl) 0; }
     ul.stack-list { list-style: none; padding: 0; margin-top: var(--space-xl); display: flex; flex-wrap: wrap; gap: var(--space-xs); }
     ul.stack-list li { border: 1px solid var(--color-rule); border-radius: var(--radius-pill); padding: var(--space-xs) var(--space-md); font-size: var(--type-sm); }
@@ -85,7 +88,15 @@ import { PRODUCT_FACTS, joinAnd, shortsLengthLabel } from '../../core/config/pro
       </section>
 
       <main>
-        <section class="block first">
+        <section class="block first tint" aria-labelledby="demo-heading">
+          <div class="wrap">
+            <h2 id="demo-heading">See the studio at work</h2>
+            <p class="body">A 74-second tour of every tool, from a quiz video made out of a text file to the three tools that run in your browser.</p>
+            <div class="demo-player"><app-demo-video /></div>
+          </div>
+        </section>
+
+        <section class="block">
           <div class="wrap">
             <h2>Our mission</h2>
             <p class="body">Indifferent makes it simple to turn a text file, a long recording or a written story into a finished video, without editing software or editing skills.</p>

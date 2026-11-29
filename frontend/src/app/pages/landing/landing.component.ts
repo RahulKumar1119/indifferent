@@ -5,6 +5,7 @@ import { CookieConsentService } from '../../core/consent/consent.service';
 import { PublicHeaderComponent } from '../../shared/components/public-header/public-header.component';
 import { RevealDirective } from '../../shared/directives/reveal.directive';
 import { setJsonLd, setPageSeo } from '../../shared/seo';
+import { DemoVideoComponent } from '../../shared/components/demo-video/demo-video.component';
 import { FlipbookComponent } from './flipbook.component';
 import { HeroSceneComponent } from './hero-scene.component';
 
@@ -12,7 +13,7 @@ import { FREE_BETA_FAQ } from '../../core/config/free-beta';
 @Component({
   selector: 'app-landing',
   standalone: true,
-  imports: [RouterLink, PublicHeaderComponent, RevealDirective, FlipbookComponent, HeroSceneComponent],
+  imports: [RouterLink, PublicHeaderComponent, RevealDirective, FlipbookComponent, HeroSceneComponent, DemoVideoComponent],
   styles: [`
     :host { display: block; }
     .page { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); font-size: var(--type-md); line-height: 1.55; -webkit-font-smoothing: antialiased; }
@@ -25,6 +26,8 @@ import { FREE_BETA_FAQ } from '../../core/config/free-beta';
     p { margin: 0; }
     .muted { color: var(--color-muted); }
     .body { color: var(--color-ink-2); max-width: 56ch; margin-top: var(--space-md); }
+
+    .demo-player { margin-top: var(--space-xl); max-width: 56rem; }
 
     /* Hero: a solid dark surface, the real slide on it, nothing else competing */
     .hero { background: var(--color-paper); color: var(--color-ink); padding: calc(56px + var(--space-3xl)) 0 var(--space-2xl); }
@@ -141,6 +144,15 @@ import { FREE_BETA_FAQ } from '../../core/config/free-beta';
       </section>
 
       <main>
+        <!-- DEMO: the whole studio in one minute, loaded only when played -->
+        <section id="demo" class="section scroll-mt-24" aria-labelledby="demo-heading">
+          <div class="wrap demo-wrap">
+            <h2 id="demo-heading" class="serif">Watch the demo.</h2>
+            <p class="body">A short tour of every tool in the studio: quiz videos, AI Shorts, story to video and the three tools that run in your browser.</p>
+            <div class="demo-player"><app-demo-video /></div>
+          </div>
+        </section>
+
         <!-- STORY: the flagship -->
         <section id="story" class="section scroll-mt-24" aria-labelledby="story-heading">
           <div class="wrap split reveal" appReveal>
