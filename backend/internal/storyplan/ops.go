@@ -38,6 +38,11 @@ type SceneOp struct {
 // the user is looking at, which may differ from what was saved. Nothing is
 // applied unless every operation and edit is valid.
 func ApplyPlanChange(plan Plan, ops []SceneOp, edits []SceneEdit, story Script) (restructured, final Plan, err error) {
+	if Verbatim(plan.Format) {
+		if err := verbatimEditRules(plan, ops, edits); err != nil {
+			return Plan{}, Plan{}, err
+		}
+	}
 	if len(ops) == 0 {
 		final, err = ApplyEdits(plan, edits, story)
 		return plan, final, err

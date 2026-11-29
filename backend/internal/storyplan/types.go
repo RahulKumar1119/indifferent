@@ -30,6 +30,9 @@ type Scene struct {
 	// it at creation (#302), empty when the user did or there is no picture.
 	// Plans made before #302 have none, so they read as chosen by the user.
 	MediaSource string `json:"mediaSource,omitempty"`
+	// Speaker is who says the scene in a dialogue or a chat: 1 or 2, an index
+	// into Plan.Speakers from 1. It is 0 for a narrated scene.
+	Speaker int `json:"speaker,omitempty"`
 }
 
 // MediaSourceAuto marks a picture chosen automatically when the plan was made.
@@ -67,6 +70,23 @@ func (s Scene) SearchQuery(maxRunes int) string {
 
 // Plan is a short video planned from a story.
 type Plan struct {
+	// Format is how the video is built (formats.go). Empty is FormatStory, the
+	// original, so plans made before #332 read as stories.
+	Format string `json:"format,omitempty"`
+	// Title is a post's title (FormatReddit), which is also its first scene.
+	Title string `json:"title,omitempty"`
+	// Speakers are the two people of a dialogue or a chat, in the order they
+	// first speak.
+	Speakers []Speaker `json:"speakers,omitempty"`
+	// Background is the one picture or clip behind every scene of a verbatim
+	// format, or nil while none is chosen. Like Scene.Media, a reference only.
+	Background *MediaRef `json:"background,omitempty"`
+	// BackgroundKeywords are English stock-search terms for the background,
+	// suggested by the content check. BackgroundType is MediaPhoto or
+	// MediaVideo, what to look for first.
+	BackgroundKeywords []string `json:"backgroundKeywords,omitempty"`
+	BackgroundType     string   `json:"backgroundType,omitempty"`
+
 	// Language is the ISO 639-1 code of the story's language ("hi", "en"). It
 	// is what a later phase uses to pick a narration voice.
 	Language string `json:"language"`

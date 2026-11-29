@@ -54,6 +54,15 @@ func ToItem(j Job) (map[string]types.AttributeValue, error) {
 	item["progress"] = &types.AttributeValueMemberN{Value: strconv.Itoa(j.Progress)}
 	set("language", j.Language)
 	set("voice", j.Voice)
+	set("format", j.Format)
+	set("title", j.Title)
+	if len(j.Voices) > 0 {
+		voices, err := json.Marshal(j.Voices)
+		if err != nil {
+			return nil, fmt.Errorf("voices: %w", err)
+		}
+		item["voices"] = &types.AttributeValueMemberS{Value: string(voices)}
+	}
 	item["caption"] = &types.AttributeValueMemberS{Value: string(caption)}
 	item["scenes"] = &types.AttributeValueMemberS{Value: string(scenes)}
 	if j.TotalSeconds > 0 {
@@ -95,6 +104,7 @@ func FromItem(item map[string]types.AttributeValue) (Job, error) {
 	j := Job{
 		UserID: strings.TrimPrefix(str("PK"), partitionPrefix), JobID: strings.TrimPrefix(sk, sortPrefix),
 		PlanID: str("planId"), Status: str("status"), Language: str("language"), Voice: str("voice"),
+		Format: str("format"), Title: str("title"),
 		OutputKey: str("outputKey"), Error: str("error"), ErrorCode: str("errorCode"), FailedStage: str("failedStage"),
 		CreatedAt: str("createdAt"), UpdatedAt: str("updatedAt"), CompletedAt: str("completedAt"),
 	}
@@ -112,6 +122,11 @@ func FromItem(item map[string]types.AttributeValue) (Job, error) {
 	if raw := str("scenes"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &j.Scenes); err != nil {
 			return Job{}, fmt.Errorf("scenes are unreadable: %w", err)
+		}
+	}
+	if raw := str("voices"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &j.Voices); err != nil {
+			return Job{}, fmt.Errorf("voices are unreadable: %w", err)
 		}
 	}
 	if raw := str("caption"); raw != "" {

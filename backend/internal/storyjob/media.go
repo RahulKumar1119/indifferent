@@ -49,6 +49,38 @@ var extensions = map[string]string{
 // ran in parallel. Scenes already under way when the 429 arrives still finish,
 // so a throttle costs at most d.Parallel-1 extra downloads.
 func CopyMedia(ctx context.Context, d Deps, job *Job, progress Progress) error {
+	// A picture chosen for several scenes is copied once, for the first of them,
+	// and the others share that copy. A verbatim format (#332) plays one
+	// background behind every scene, so without this a forty-line chat would
+	// download the same clip forty times.
+	sameAs := make(map[int]int)
+	first := make(map[storyplan.MediaRef]int)
+	for i, s := range job.Scenes {
+		if j, ok := first[s.Pick]; ok {
+			sameAs[i] = j
+			continue
+		}
+		first[s.Pick] = i
+	}
+	if err := copyUnique(ctx, d, job, progress, sameAs); err != nil {
+		return err
+	}
+	if len(sameAs) == 0 {
+		return nil
+	}
+	for i, j := range sameAs {
+		m := *job.Scenes[j].Media
+		job.Scenes[i].Media = &m
+	}
+	if err := d.saveProgress(ctx); err != nil {
+		return err
+	}
+	progress.report(len(job.Scenes), len(job.Scenes))
+	return nil
+}
+
+// copyUnique copies the media of every scene that is not in sameAs.
+func copyUnique(ctx context.Context, d Deps, job *Job, progress Progress, sameAs map[int]int) error {
 	total := len(job.Scenes)
 	done := 0
 
@@ -57,6 +89,9 @@ func CopyMedia(ctx context.Context, d Deps, job *Job, progress Progress) error {
 	for i := range job.Scenes {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if _, shared := sameAs[i]; shared {
+			continue
 		}
 		s := &job.Scenes[i]
 		if s.Media != nil {

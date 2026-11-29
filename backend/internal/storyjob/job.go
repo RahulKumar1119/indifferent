@@ -60,10 +60,16 @@ type Job struct {
 	// Progress is 0 to 100.
 	Progress int `json:"progress"`
 	// Language is the plan's ISO 639-1 code; Voice is the Polly voice.
-	Language string              `json:"language"`
-	Voice    string              `json:"voice"`
-	Caption  models.CaptionStyle `json:"caption,omitempty"`
-	Scenes   []Scene             `json:"scenes"`
+	Language string `json:"language"`
+	Voice    string `json:"voice"`
+	// Format is the plan's format (storyplan.Formats); empty is a story. Title is
+	// a post's title. Voices are the voices of a dialogue's or a chat's two
+	// speakers, in speaker order; Voice is then the first of them.
+	Format  string              `json:"format,omitempty"`
+	Title   string              `json:"title,omitempty"`
+	Voices  []string            `json:"voices,omitempty"`
+	Caption models.CaptionStyle `json:"caption,omitempty"`
+	Scenes  []Scene             `json:"scenes"`
 	// TotalSeconds is the video's length, known once every scene is narrated.
 	TotalSeconds float64 `json:"totalSeconds,omitempty"`
 	// OutputKey is the finished MP4 in the assets bucket.
@@ -96,6 +102,19 @@ type Scene struct {
 	Media *Media `json:"media,omitempty"`
 	// Voice is the narration audio, set when it is made.
 	Voice *Voice `json:"voice,omitempty"`
+	// Speaker is who says the scene in a dialogue or a chat, from 1; 0 for a
+	// narrated scene.
+	Speaker int `json:"speaker,omitempty"`
+}
+
+// VoiceOf is the voice that says scene n (from 1): its speaker's, or the job's.
+func (j *Job) VoiceOf(n int) string {
+	if n >= 1 && n <= len(j.Scenes) {
+		if sp := j.Scenes[n-1].Speaker; sp >= 1 && sp <= len(j.Voices) {
+			return j.Voices[sp-1]
+		}
+	}
+	return j.Voice
 }
 
 // Media is a stock asset copied into our storage.
@@ -243,6 +262,9 @@ func (e *MissingPicturesError) UserMessage() string {
 // The plan's text and picks are copied, so the job does not change if the plan
 // is edited afterwards.
 func NewFromPlan(userID, jobID, planID string, revision int, plan storyplan.Plan, voice string, caption models.CaptionStyle, now time.Time) (Job, error) {
+	if storyplan.Verbatim(plan.Format) {
+		return Job{}, fmt.Errorf("a %s plan is made into a job with NewFormatJob", plan.Format)
+	}
 	if len(plan.Scenes) == 0 {
 		return Job{}, fmt.Errorf("the plan has no scenes")
 	}
@@ -276,4 +298,84 @@ func NewFromPlan(userID, jobID, planID string, revision int, plan storyplan.Plan
 		Language: plan.Language, Voice: v, Caption: caption, Scenes: scenes,
 		CreatedAt: ts, UpdatedAt: ts,
 	}, nil
+}
+
+// MissingBackgroundError means a verbatim plan has no background chosen.
+type MissingBackgroundError struct{}
+
+func (e *MissingBackgroundError) Error() string { return "no background chosen" }
+
+// UserMessage says what to do.
+func (e *MissingBackgroundError) UserMessage() string {
+	return "Choose a background for the video and try again."
+}
+
+// NewFormatJob makes a queued job from a confirmed plan in one of the verbatim
+// formats (storyplan.Verbatim). Every scene plays the plan's one background.
+// voice narrates a post. voices are a dialogue's or a chat's two voices in
+// speaker order; empty means the first two voices of the language. Like
+// NewFromPlan, it refuses what cannot be rendered before anything is spent.
+func NewFormatJob(userID, jobID, planID string, revision int, plan storyplan.Plan, voice string, voices []string, caption models.CaptionStyle, now time.Time) (Job, error) {
+	if !storyplan.Verbatim(plan.Format) {
+		return Job{}, fmt.Errorf("a story plan is made into a job with NewFromPlan")
+	}
+	if len(plan.Scenes) == 0 {
+		return Job{}, fmt.Errorf("the plan has no scenes")
+	}
+	if err := caption.Validate(); err != nil {
+		return Job{}, err
+	}
+	if plan.Background == nil {
+		return Job{}, &MissingBackgroundError{}
+	}
+	if !plan.Background.Valid() {
+		return Job{}, fmt.Errorf("the chosen background is not valid")
+	}
+
+	job := Job{Format: plan.Format, Title: plan.Title}
+	if storyplan.Conversational(plan.Format) {
+		if len(plan.Speakers) != storyplan.Speakers {
+			return Job{}, fmt.Errorf("the plan has %d speakers, not %d", len(plan.Speakers), storyplan.Speakers)
+		}
+		if len(voices) == 0 {
+			allowed := Voices(plan.Language)
+			if len(allowed) < storyplan.Speakers {
+				return Job{}, fmt.Errorf("a %s needs two voices and %q has %d", plan.Format, plan.Language, len(allowed))
+			}
+			voices = allowed[:storyplan.Speakers]
+		}
+		if len(voices) != storyplan.Speakers {
+			return Job{}, fmt.Errorf("choose a voice for each of the two speakers")
+		}
+		for i, requested := range voices {
+			v, err := VoiceFor(plan.Language, requested)
+			if err != nil {
+				return Job{}, err
+			}
+			job.Voices = append(job.Voices, v)
+			if i == 0 {
+				job.Voice = v
+			}
+		}
+	} else {
+		v, err := VoiceFor(plan.Language, voice)
+		if err != nil {
+			return Job{}, err
+		}
+		job.Voice = v
+	}
+
+	job.Scenes = make([]Scene, len(plan.Scenes))
+	for i, s := range plan.Scenes {
+		if storyplan.Conversational(plan.Format) && (s.Speaker < 1 || s.Speaker > storyplan.Speakers) {
+			return Job{}, fmt.Errorf("line %d has no speaker", i+1)
+		}
+		job.Scenes[i] = Scene{Narration: s.Narration, Pick: *plan.Background, Speaker: s.Speaker}
+	}
+	ts := now.UTC().Format(time.RFC3339)
+	job.UserID, job.JobID, job.PlanID, job.PlanRevision = userID, jobID, planID, revision
+	job.Status, job.Progress = StatusQueued, StageProgress[StatusQueued]
+	job.Language, job.Caption = plan.Language, caption
+	job.CreatedAt, job.UpdatedAt = ts, ts
+	return job, nil
 }

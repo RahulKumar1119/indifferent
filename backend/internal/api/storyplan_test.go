@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -286,8 +287,9 @@ func TestStoryPlans_LimitsArePublicAndAccurate(t *testing.T) {
 	}
 	want := StoryPlanLimits{Enabled: true, MinStoryChars: storyplan.MinStoryRunes, MaxStoryChars: storyplan.MaxStoryRunes,
 		MinScenes: storyplan.MinScenes, MaxScenes: storyplan.MaxScenes, MaxTotalSeconds: storyplan.MaxTotalSeconds, PerHour: 20,
-		VoicePreview: false, VoicePreviewsPerDay: quotaVoicePreview.limit}
-	if l != want {
+		VoicePreview: false, VoicePreviewsPerDay: quotaVoicePreview.limit,
+		Formats: []string{storyplan.FormatStory}, MaxLines: storyplan.MaxLines}
+	if !reflect.DeepEqual(l, want) {
 		t.Errorf("limits = %+v, want %+v", l, want)
 	}
 	e.h.StoryPlanner = nil

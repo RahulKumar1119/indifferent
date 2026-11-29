@@ -140,6 +140,14 @@ func main() {
 		}
 		storyPlanner = storyplan.NewService(rank.NewService(bedrock, model), string(model), opts...)
 	}
+	// Story formats (#332): a post read aloud, a two-voice dialogue and a chat
+	// story. Off unless STORY_FORMATS_ENABLED is true or 1, and only with story
+	// planning on: they use the same models, and the same hourly allowance.
+	var storyFormats api.StoryFormatPlanner
+	if svc, ok := storyPlanner.(*storyplan.Service); ok && appconfig.Enabled(os.Getenv("STORY_FORMATS_ENABLED")) {
+		storyFormats = svc
+		log.Printf("story formats on")
+	}
 
 	// Titles, descriptions and chapters (issue #331). Off unless COPY_HELPER_ENABLED
 	// is set: the routes then answer 503 and nothing calls Bedrock. It asks the same
@@ -276,6 +284,7 @@ func main() {
 		S3Accelerate:    appconfig.S3Accelerate(),
 		PreviewRenderer: slidegen.NewNativeRenderer(),
 		StoryPlanner:    storyPlanner,
+		StoryFormats:    storyFormats,
 		CopyWriter:      copyWriter,
 		PostCopyWriter:  postCopyWriter,
 		HookWriter:      hookWriter,

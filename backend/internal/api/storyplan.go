@@ -77,9 +77,20 @@ type StoryPlanner interface {
 	Model() string
 }
 
+// StoryFormatPlanner makes plans in the verbatim formats (#332): a post, a
+// dialogue or a chat. *storyplan.Service implements it.
+type StoryFormatPlanner interface {
+	GenerateFormat(ctx context.Context, in storyplan.FormatInput) (storyplan.Result, error)
+}
+
 // CreateStoryPlanRequest is the body of POST /story-plans.
 type CreateStoryPlanRequest struct {
 	Story string `json:"story"`
+	// Format is optional: empty or "story" plans a story as before. "reddit",
+	// "dialogue" and "chat" use the user's text as written (#332).
+	Format string `json:"format,omitempty"`
+	// Title is a post's title, for the "reddit" format only.
+	Title string `json:"title,omitempty"`
 }
 
 // StoryPlanResponse is a stored plan as the API returns it. Plan is present
@@ -96,6 +107,9 @@ type StoryPlanResponse struct {
 	ErrorCode string          `json:"errorCode,omitempty"`
 	CreatedAt string          `json:"createdAt"`
 	UpdatedAt string          `json:"updatedAt"`
+	// BackgroundMedia is the plan's background as it is now, for a post, a
+	// dialogue or a chat that has one.
+	BackgroundMedia *StockAssetItem `json:"backgroundMedia,omitempty"`
 	// Media holds, for each scene that has a pick, the asset as it is now
 	// (fresh preview URLs) or why it cannot be shown. Index i is scene i; a
 	// scene with no pick has a nil entry. Omitted when the plan has no picks or
@@ -110,6 +124,10 @@ type StoryPlanResponse struct {
 type UpdateStoryPlanRequest struct {
 	// Revision is the revision the edit was made against.
 	Revision int `json:"revision"`
+	// Background sets the one background of a post, a dialogue or a chat;
+	// ClearBackground removes it. Neither applies to a story.
+	Background      *storyplan.MediaRef `json:"background,omitempty"`
+	ClearBackground bool                `json:"clearBackground,omitempty"`
 	// Ops changes the structure first (move, split, merge, applied in order).
 	// Clients that never reorder leave it out, and Scenes then lines up with
 	// the saved scenes as before. With Ops, Scenes lines up with the result.
@@ -127,6 +145,10 @@ type StoryPlanLimits struct {
 	MaxScenes       int     `json:"maxScenes"`
 	MaxTotalSeconds float64 `json:"maxTotalSeconds"`
 	PerHour         int     `json:"perHour"`
+	// Formats are the formats a plan may be made in now, "story" first. MaxLines
+	// bounds the lines of a dialogue or a chat and the parts of a post.
+	Formats  []string `json:"formats"`
+	MaxLines int      `json:"maxLines"`
 	// VoicePreview says whether the editor may offer to play a scene's voice
 	// (#326); VoicePreviewsPerDay is the allowance of new takes a day.
 	VoicePreview        bool  `json:"voicePreview"`
@@ -229,10 +251,59 @@ func (h *APIHandler) handleGetStoryPlanLimits() events.APIGatewayProxyResponse {
 		MaxScenes:       storyplan.MaxScenes,
 		MaxTotalSeconds: storyplan.MaxTotalSeconds,
 		PerHour:         h.storyPlansPerHour(),
+		Formats:         h.storyPlanFormats(),
+		MaxLines:        storyplan.MaxLines,
 
 		VoicePreview:        h.VoiceSynth != nil && h.PreviewFiles != nil,
 		VoicePreviewsPerDay: quotaVoicePreview.limit,
 	})
+}
+
+// storyPlanFormats lists the formats on offer: the story always, the others
+// when the format planner is switched on.
+func (h *APIHandler) storyPlanFormats() []string {
+	if h.StoryFormats == nil {
+		return []string{storyplan.FormatStory}
+	}
+	return storyplan.Formats()
+}
+
+// storyPlanInput is a create request after validation: a story to plan, or a
+// verbatim input (#332).
+type storyPlanInput struct {
+	story  string
+	format storyplan.FormatInput
+	runes  int
+}
+
+func (in storyPlanInput) verbatim() bool { return in.format.Format != "" }
+
+// validStoryPlanInput checks a create request before anything is spent. The
+// response is non-nil when the request is refused.
+func (h *APIHandler) validStoryPlanInput(body CreateStoryPlanRequest) (storyPlanInput, *events.APIGatewayProxyResponse) {
+	refuse := func(code, msg string) (storyPlanInput, *events.APIGatewayProxyResponse) {
+		r := errorResponse(http.StatusBadRequest, code, msg)
+		return storyPlanInput{}, &r
+	}
+	format := strings.ToLower(strings.TrimSpace(body.Format))
+	switch {
+	case format == "" || format == storyplan.FormatStory:
+		story, err := storyplan.NormalizeStory(body.Story)
+		if err != nil {
+			return refuse("VALIDATION_ERROR", storyplan.StoryReason(err))
+		}
+		return storyPlanInput{story: story, runes: len([]rune(story))}, nil
+	case !storyplan.Verbatim(format):
+		return refuse("VALIDATION_ERROR", "That story format is not known")
+	case h.StoryFormats == nil:
+		return refuse("FORMAT_UNAVAILABLE", "That story format is not available yet")
+	}
+	in := storyplan.FormatInput{Format: format, Title: body.Title, Text: body.Story}
+	p, err := storyplan.PrepareFormat(in)
+	if err != nil {
+		return refuse("VALIDATION_ERROR", storyplan.StoryReason(err))
+	}
+	return storyPlanInput{format: in, runes: p.Runes}, nil
 }
 
 // handleCreateStoryPlan validates the story, checks the user's hourly allowance,
@@ -257,9 +328,9 @@ func (h *APIHandler) handleCreateStoryPlan(ctx context.Context, req events.APIGa
 	if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
 		return errorResponse(http.StatusBadRequest, "INVALID_BODY", "Invalid request body"), nil
 	}
-	story, err := storyplan.NormalizeStory(body.Story)
-	if err != nil {
-		return errorResponse(http.StatusBadRequest, "VALIDATION_ERROR", storyplan.StoryReason(err)), nil
+	input, refused := h.validStoryPlanInput(body)
+	if refused != nil {
+		return *refused, nil
 	}
 
 	now := h.storyPlanNow().UTC()
@@ -284,7 +355,7 @@ func (h *APIHandler) handleCreateStoryPlan(ctx context.Context, req events.APIGa
 		PlanID:     planID,
 		Status:     storyPlanPending,
 		Model:      h.StoryPlanner.Model(),
-		StoryRunes: len([]rune(story)),
+		StoryRunes: input.runes,
 		CreatedAt:  stamp,
 		UpdatedAt:  stamp,
 	}
@@ -293,7 +364,13 @@ func (h *APIHandler) handleCreateStoryPlan(ctx context.Context, req events.APIGa
 		return errorResponse(http.StatusInternalServerError, "DB_ERROR", "Could not create the plan. Please try again."), nil
 	}
 
-	res, genErr := h.StoryPlanner.Generate(ctx, story)
+	var res storyplan.Result
+	var genErr error
+	if input.verbatim() {
+		res, genErr = h.StoryFormats.GenerateFormat(ctx, input.format)
+	} else {
+		res, genErr = h.StoryPlanner.Generate(ctx, input.story)
+	}
 
 	rec.UpdatedAt = h.storyPlanNow().UTC().Format(time.RFC3339)
 	rec.Script = string(res.Script)
@@ -324,8 +401,11 @@ func (h *APIHandler) handleCreateStoryPlan(ctx context.Context, req events.APIGa
 		rec.Model = res.Model
 	}
 	// A picture for each scene (#302). Never fails the plan: a scene that gets
-	// none stays empty, as it was before.
-	rec.AutoPick = h.autoPick(ctx, rec.Plan, started)
+	// none stays empty, as it was before. A verbatim plan has one background
+	// instead, which the user chooses.
+	if !input.verbatim() {
+		rec.AutoPick = h.autoPick(ctx, rec.Plan, started)
+	}
 	if err := h.putStoryPlan(ctx, rec); err != nil {
 		log.Printf("story_plan_save_failed user=%s plan=%s err=%v", claims.UserID, rec.PlanID, err)
 		return errorResponse(http.StatusInternalServerError, "DB_ERROR", "The plan was made but could not be saved. Please try again."), nil
@@ -347,6 +427,10 @@ func storyPlanErrorCode(err error) string {
 		return "model_failed"
 	case errors.Is(err, storyplan.ErrInvalidPlan):
 		return "invalid_plan"
+	case errors.Is(err, storyplan.ErrContentRefused):
+		return "content_refused"
+	case errors.Is(err, storyplan.ErrInvalidStory):
+		return "invalid_story"
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	}
@@ -359,6 +443,13 @@ func storyPlanErrorResponse(err error) events.APIGatewayProxyResponse {
 	switch {
 	case errors.Is(err, storyplan.ErrInvalidStory):
 		return errorResponse(http.StatusBadRequest, "VALIDATION_ERROR", storyplan.StoryReason(err))
+	case errors.Is(err, storyplan.ErrContentRefused):
+		var ce *storyplan.ContentError
+		msg := "This text cannot be made into a video. Edit it and try again."
+		if errors.As(err, &ce) {
+			msg = ce.UserMessage()
+		}
+		return errorResponse(http.StatusUnprocessableEntity, "CONTENT_REFUSED", msg)
 	case errors.Is(err, storyplan.ErrModelTimeout):
 		return errorResponse(http.StatusGatewayTimeout, "PLAN_TIMEOUT", "The planner took too long. Please try again.")
 	case errors.Is(err, storyplan.ErrModelFailed):
@@ -407,7 +498,14 @@ func (h *APIHandler) attachMedia(ctx context.Context, resp *StoryPlanResponse) {
 		return
 	}
 	var refs []stockmedia.AssetRef
-	var at []int // scene index of each ref
+	var at []int // scene index of each ref, -1 for the background
+	if bg := resp.Plan.Background; bg != nil {
+		ref := stockmedia.AssetRef{Provider: stockmedia.ProviderName(bg.Provider), Type: stockmedia.MediaType(bg.Type), ID: bg.ID}
+		if ref.Valid() {
+			refs = append(refs, ref)
+			at = append(at, -1)
+		}
+	}
 	for i, sc := range resp.Plan.Scenes {
 		if sc.Media == nil {
 			continue
@@ -423,9 +521,19 @@ func (h *APIHandler) attachMedia(ctx context.Context, resp *StoryPlanResponse) {
 		return
 	}
 	items, atts := h.resolveAssets(ctx, refs)
-	resp.Media = make([]*StockAssetItem, len(resp.Plan.Scenes))
+	scenePicks := false
+	for _, i := range at {
+		scenePicks = scenePicks || i >= 0
+	}
+	if scenePicks {
+		resp.Media = make([]*StockAssetItem, len(resp.Plan.Scenes))
+	}
 	for k, item := range items {
 		item := item
+		if at[k] < 0 {
+			resp.BackgroundMedia = &item
+			continue
+		}
 		resp.Media[at[k]] = &item
 	}
 	resp.MediaAttributions = atts
@@ -479,6 +587,9 @@ func (h *APIHandler) handleUpdateStoryPlan(ctx context.Context, req events.APIGa
 
 	script := storyplan.Script(rec.Script)
 	restructured, edited, err := storyplan.ApplyPlanChange(*rec.Plan, body.Ops, body.Scenes, script)
+	if err == nil {
+		edited, err = storyplan.ApplyBackground(edited, body.Background, body.ClearBackground)
+	}
 	if err != nil {
 		var ee *storyplan.EditError
 		if errors.As(err, &ee) {
@@ -535,7 +646,11 @@ func (h *APIHandler) handleUpdateStoryPlan(ctx context.Context, req events.APIGa
 // looked up. It returns nil when all is well.
 func (h *APIHandler) verifyNewPicks(ctx context.Context, before, edited storyplan.Plan) *events.APIGatewayProxyResponse {
 	var refs []stockmedia.AssetRef
-	var scene []int
+	var scene []int // scene number of each ref, 0 for the background
+	if bg := edited.Background; bg != nil && (before.Background == nil || *before.Background != *bg) {
+		refs = append(refs, stockmedia.AssetRef{Provider: stockmedia.ProviderName(bg.Provider), Type: stockmedia.MediaType(bg.Type), ID: bg.ID})
+		scene = append(scene, 0)
+	}
 	for i, sc := range edited.Scenes {
 		if sc.Media == nil {
 			continue
@@ -557,7 +672,11 @@ func (h *APIHandler) verifyNewPicks(ctx context.Context, before, edited storypla
 		switch {
 		case res.Asset != nil:
 		case errors.Is(res.Err, stockmedia.ErrNotFound):
-			r := errorResponse(http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("Scene %d: that picture is no longer available. Choose another.", scene[k]))
+			msg := fmt.Sprintf("Scene %d: that picture is no longer available. Choose another.", scene[k])
+			if scene[k] == 0 {
+				msg = "That background is no longer available. Choose another."
+			}
+			r := errorResponse(http.StatusBadRequest, "VALIDATION_ERROR", msg)
 			return &r
 		default:
 			r := errorResponse(http.StatusServiceUnavailable, "PLAN_UNAVAILABLE", "The photo library could not confirm that choice. Please try again.")
