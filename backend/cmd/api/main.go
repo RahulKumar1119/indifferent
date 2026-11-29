@@ -218,6 +218,22 @@ func main() {
 			}},
 		}
 	}
+	// Feedback form: each message is emailed to the owner. Off unless
+	// FEEDBACK_ENABLED is true or 1 (the route then answers 503). It sends from
+	// the same address as the confirmation emails, so the API role needs the same
+	// ses:SendEmail permission (deploy/setup-email-verification.sh).
+	var feedback api.FeedbackSender
+	if v := strings.ToLower(os.Getenv("FEEDBACK_ENABLED")); v == "true" || v == "1" {
+		feedback = notifier.FeedbackMailer{
+			To: envOr("FEEDBACK_TO", "support@indifferent.fun"),
+			Mailer: &notifier.SESMailer{
+				Client:    sesv2.NewFromConfig(awsCfg),
+				From:      envOr("FROM_ADDRESS", "Indifferent <notifications@indifferent.fun>"),
+				ConfigSet: envOr("SES_CONFIG_SET", "indifferent-notifications"),
+			},
+		}
+		log.Printf("feedback form on")
+	}
 	passwordAuth := auth.NewPasswordAuthService(dbClient, jwtService, usersTable, sessionTable)
 	passwordAuth.Verifier = verifier
 	passwordAuth.Signups = signups
@@ -239,6 +255,7 @@ func main() {
 		JWTService:            jwtService,
 		PasswordAuth:          passwordAuth,
 		Verifier:              verifier,
+		Feedback:              feedback,
 		DB:                    dbClient,
 		S3:                    s3Client,
 		SFN:                   sfnClient,

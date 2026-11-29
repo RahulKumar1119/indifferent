@@ -410,6 +410,10 @@ What is 2+2?
 
 Mark correct answers with a `*` suffix. Multiple `*` markers are supported for multi-select questions. Parsing warnings are stored on the project so skipped or malformed lines are visible instead of silently dropped.
 
+## Feedback form
+
+A floating **Feedback** button on every page opens a form (Bug Report, Feature Suggestion, New Tool Request, Other; up to 4,000 characters; an optional reply email). `POST /feedback` validates the request again on the server, limits each source address (3 in 10 minutes per Lambda instance, 10 a day in DynamoDB, keyed by a hash of the address), drops honeypot hits silently, and emails the message through SES to `FEEDBACK_TO` (default `support@indifferent.fun`) with the sender's address as Reply-To. Nothing is stored, and the text and addresses are never logged. It is off until `FEEDBACK_ENABLED=true` is set on the API Lambda; it sends from the same address as the confirmation emails, so the API role needs the policy from `deploy/setup-email-verification.sh`.
+
 ## Limits and output specifications
 
 **AI Shorts source limits** (enforced by the API and exposed through `GET /shorts/limits`):

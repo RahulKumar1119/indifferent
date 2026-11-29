@@ -19,6 +19,9 @@ type Message struct {
 	Subject string
 	Text    string
 	HTML    string
+	// ReplyTo overrides the mailer's default reply address for this message.
+	// Callers must pass only a validated bare address.
+	ReplyTo string
 }
 
 // Mailer sends a Message and returns the provider's message id.
@@ -66,7 +69,9 @@ func (m *SESMailer) Send(ctx context.Context, msg Message) (string, error) {
 			},
 		},
 	}
-	if m.ReplyTo != "" {
+	if msg.ReplyTo != "" {
+		in.ReplyToAddresses = []string{msg.ReplyTo}
+	} else if m.ReplyTo != "" {
 		in.ReplyToAddresses = []string{m.ReplyTo}
 	}
 	if m.ConfigSet != "" {

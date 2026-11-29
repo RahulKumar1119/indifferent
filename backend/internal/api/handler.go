@@ -159,6 +159,13 @@ type APIHandler struct {
 	// QuotaTable holds the per-user daily counters (see quota.go). It must have
 	// TTL on expiresAt: the sessions table. Empty turns the quotas off.
 	QuotaTable string
+	// Feedback delivers the feedback form's messages to the owner by email. Nil
+	// switches the endpoint off (503).
+	Feedback FeedbackSender
+	// FeedbackLimiter is the short per-address burst limit; nil takes the default
+	// (3 in 10 minutes). Tests replace it.
+	FeedbackLimiter     *PreviewLimiter
+	feedbackLimiterOnce sync.Once
 }
 
 // corsHeaders returns the standard CORS headers for all responses.
@@ -185,6 +192,8 @@ func (h *APIHandler) HandleRequest(ctx context.Context, req events.APIGatewayPro
 	switch {
 	case req.HTTPMethod == "POST" && req.Path == "/csp-report":
 		return h.handleCSPReport(req)
+	case req.HTTPMethod == "POST" && req.Path == "/feedback":
+		return h.handleFeedback(ctx, req)
 	case req.HTTPMethod == "POST" && req.Path == "/auth/google/callback":
 		return h.handleGoogleCallback(ctx, req)
 	case req.HTTPMethod == "POST" && req.Path == "/auth/signup":
