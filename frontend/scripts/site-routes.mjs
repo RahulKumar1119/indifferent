@@ -48,12 +48,14 @@ export const INDEXED_ROUTES = [
   '/tools',
   '/tools/add-watermark',
   '/tools/infographic-maker',
+  '/tools/merge-video',
   '/shorts-maker',
   '/features/ai-shorts',
   '/features/txt-to-video-quiz',
   '/features/watermark',
   '/features/story-video',
   '/features/infographic-maker',
+  '/features/merge-video',
   '/blog',
 ];
 

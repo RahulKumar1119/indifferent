@@ -32,6 +32,7 @@ describe('HelpComponent', () => {
       'TXT to Quiz Video Generator',
       'Free Watermark Tool',
       'Free Infographic Maker',
+      'Free Video Merger',
       'Still stuck?',
     ]);
   });
@@ -41,7 +42,7 @@ describe('HelpComponent', () => {
     const questions = Array.from(page.querySelectorAll('summary')).map((s) => s.textContent?.trim());
 
     for (const f of GENERAL_FAQ) expect(questions).withContext(f.q).toContain(f.q);
-    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker']) {
+    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker', 'merge-video']) {
       for (const t of FEATURE_DATA[slug].troubleshooting) expect(questions).withContext(t.q).toContain(t.q);
     }
   });
@@ -49,7 +50,7 @@ describe('HelpComponent', () => {
   it('links each tool section to its full page', () => {
     const page = render();
 
-    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker']) {
+    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker', 'merge-video']) {
       expect(page.querySelector(`a[href="/features/${slug}"]`)).withContext(slug).not.toBeNull();
     }
   });
@@ -66,7 +67,7 @@ describe('HelpComponent', () => {
     const page = render();
 
     const jumps = Array.from(page.querySelectorAll('nav[aria-label="Sections"] a')).map((a) => a.getAttribute('href'));
-    expect(jumps).toEqual(['#general', '#ai-shorts', '#txt-to-video-quiz', '#watermark', '#infographic-maker']);
+    expect(jumps).toEqual(['#general', '#ai-shorts', '#txt-to-video-quiz', '#watermark', '#infographic-maker', '#merge-video']);
     for (const href of jumps) expect(page.querySelector(href!)).withContext(href!).not.toBeNull();
     expect(page.querySelector('a[href="mailto:support@indifferent.fun"]')).not.toBeNull();
   });

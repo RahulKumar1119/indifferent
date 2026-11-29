@@ -49,9 +49,9 @@ describe('PrivacyComponent', () => {
     ]);
   });
 
-  it('lists all five tools without a not-yet-available hedge on Story videos', () => {
+  it('lists all six tools without a not-yet-available hedge on Story videos', () => {
     const text = render().textContent!;
-    expect(text).toContain('is five tools: the AI Shorts generator, the TXT to quiz video generator, the Story to video generator, a watermark tool and an infographic maker');
+    expect(text).toContain('is six tools: the AI Shorts generator, the TXT to quiz video generator, the Story to video generator, a watermark tool, an infographic maker and a merge video tool');
     expect(text).not.toContain('being introduced');
     expect(text).not.toContain('may not be available to every account yet');
   });
@@ -191,9 +191,16 @@ describe('PrivacyComponent', () => {
   it('says the watermark tool keeps files in the browser, and what its one request is', () => {
     const text = render().textContent!;
 
-    expect(text).toContain('The watermark tool and the infographic maker collect nothing');
+    expect(text).toContain('The watermark tool, the infographic maker and the merge video tool collect nothing');
     expect(text).toContain('about 30 MB from the jsDelivr CDN');
     expect(text).toContain('That request does not include your file');
+  });
+
+  it('says the merge video tool keeps files in the browser, saves nothing, and what its one request is', () => {
+    const text = render().textContent!;
+    expect(text).toContain('Merge video tool: your videos, photos and music are joined inside your browser tab and are not uploaded');
+    expect(text).toContain('refreshing the page starts over');
+    expect(text).toContain('jsDelivr: serves the video engine for the watermark tool and the merge video tool');
   });
 
   it('gives a contact address and opens external links safely', () => {

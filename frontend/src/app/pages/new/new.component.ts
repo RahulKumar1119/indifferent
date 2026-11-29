@@ -4,7 +4,7 @@ import { LucideDynamicIcon } from '@lucide/angular';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
 import { FORMAT_GUIDE_PATH, SAMPLE_FILE_PATH } from '../progress/failure-message';
 
-/** Where people land after signing in: pick one of the four tools. */
+/** Where people land after signing in: pick one of the five tools. */
 @Component({
   selector: 'app-new',
   standalone: true,
@@ -63,6 +63,16 @@ import { FORMAT_GUIDE_PATH, SAMPLE_FILE_PATH } from '../progress/failure-message
               <h2 id="t-wm" class="ui-card-title">Watermark tool</h2>
               <p class="ui-card-sub">Mark an image or video in your browser.</p>
               <a routerLink="/tools/add-watermark" class="ui-btn ui-btn--secondary cta">Open the watermark tool</a>
+            </div>
+          </section>
+
+          <section class="ui-card tool" aria-labelledby="t-merge" data-testid="tool-merge">
+            <img src="/screenshots/tools-merge-video.webp" alt="" width="1280" height="800" loading="lazy" />
+            <div class="body">
+              <p class="kind"><svg lucideIcon="merge" [size]="16" aria-hidden="true"></svg>Free tool</p>
+              <h2 id="t-merge" class="ui-card-title">Merge videos</h2>
+              <p class="ui-card-sub">Join videos and photos into one MP4 in your browser.</p>
+              <a routerLink="/tools/merge-video" class="ui-btn ui-btn--secondary cta">Open the merge video tool</a>
             </div>
           </section>
         </div>

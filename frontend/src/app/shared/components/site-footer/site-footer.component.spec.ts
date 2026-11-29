@@ -25,6 +25,7 @@ describe('SiteFooterComponent', () => {
       '/features/story-video',
       '/features/watermark',
       '/features/infographic-maker',
+      '/features/merge-video',
       '/blog',
       '/help',
       '/',

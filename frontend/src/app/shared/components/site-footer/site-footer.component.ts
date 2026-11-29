@@ -75,6 +75,7 @@ export class SiteFooterComponent {
     { label: 'Story to video', path: '/features/story-video' },
     { label: 'Watermark tool', path: '/features/watermark' },
     { label: 'Infographic maker', path: '/features/infographic-maker' },
+    { label: 'Merge videos', path: '/features/merge-video' },
   ];
 
   readonly learn: FooterLink[] = [

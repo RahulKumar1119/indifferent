@@ -7,6 +7,7 @@
 - **Story to video**: paste a short story and get a narrated 1080×1920 MP4 of up to 90 seconds. A model plans the scenes, you confirm a stock photo or clip from Pexels or Pixabay for each one, and Amazon Polly narrates it in the story's own language.
 - **Watermark tool** — add a watermark to an image entirely in the browser; nothing is uploaded to a server.
 - **Infographic maker**: 20 templates (key points, steps, comparisons, timelines, charts from your own numbers, flow charts, mind maps), draggable icons and shapes, three sizes, and PNG, JPG or PDF download. It runs entirely in the browser; the draft is kept in local storage. Fonts for Latin, Cyrillic, Greek, Devanagari and Gujarati are self-hosted (SIL Open Font License).
+- **Merge videos**: join up to 20 videos (MP4, MOV, WebM) and photos (JPG, PNG, WebP) into one MP4, in any order, with a choice of shape (original, 9:16, 1:1, 16:9, 4:5), a blurred background, bars or a crop for clips of another shape, 720p or 1080p, an optional crossfade and a music track. It runs entirely in the browser with FFmpeg.wasm in a Web Worker; clips that already match are joined without re-encoding.
 
 One account holds every quiz project, shorts job and story video, with progress, previews, thumbnails and downloads in one place. Output is ready for YouTube, Shorts, Reels or any other platform.
 
@@ -48,6 +49,7 @@ Four products share one account and one asset bucket:
 | **Story to video** | A short story (30 to 5,000 characters) | A narrated 1080×1920 MP4 of up to 90 seconds, with the stock photos and clips you chose, scene by scene |
 | **Watermark tool** | An image, in the browser | A watermarked image. Nothing is uploaded to a server |
 | **Infographic maker** | Your text, numbers and icons, in the browser | A PNG, JPG or one-page PDF at 1080×1920, 1080×1080 or 1920×1080. Nothing is uploaded to a server |
+| **Merge videos** | Up to 20 videos and photos (500 MB, 10 minutes), in the browser | One H.264 and AAC MP4 at 720p or 1080p. Nothing is uploaded to a server |
 
 Projects are unified: one project holds quiz configuration, linked shorts jobs and saved watermark preferences. Everything is visible on the project page across logins, and a shorts history page lists every job newest-first.
 Story plans and story videos belong to the account, not to a project. Each plan is saved on its own, and each video is made from one confirmed plan.
@@ -62,6 +64,7 @@ flowchart TB
         UI["Angular 20 SPA / PWA<br/>Tailwind CSS 4 · GSAP · Three.js"]
         WATERMARK["Watermark tool<br/>client-side canvas only"]
         INFOGRAPHIC["Infographic maker<br/>client-side only, draft in local storage"]
+        MERGE["Merge videos<br/>FFmpeg.wasm in a Web Worker"]
     end
 
     subgraph Edge["Hosting and edge"]

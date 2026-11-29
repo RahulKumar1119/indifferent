@@ -23,7 +23,7 @@ describe('AboutComponent', () => {
     expect(page.querySelector('h1')?.textContent?.trim()).toBe('The studio behind the video.');
     expect(Array.from(page.querySelectorAll('h2')).map((h) => h.textContent?.trim())).toEqual([
       'Our mission',
-      'Five tools, one studio',
+      'Six tools, one studio',
       'How a quiz film is made',
       'Quiz file formats',
       'Quiz film specifications',
@@ -33,7 +33,7 @@ describe('AboutComponent', () => {
       'Built with',
     ]);
 
-    expect(page.textContent).toContain('Indifferent is a small studio of five tools');
+    expect(page.textContent).toContain('Indifferent is a small studio of six tools');
     expect(page.textContent).toContain(
       'A design sets the palette, type scale and layout together',
     );
@@ -50,7 +50,7 @@ describe('AboutComponent', () => {
     }
   });
 
-  it('introduces all five tools, each linked to its own page and quoting the shared product facts', () => {
+  it('introduces all six tools, each linked to its own page and quoting the shared product facts', () => {
     const page = render();
     const section = page.querySelector('#tools-heading')!.closest('section')!;
     const hrefs = Array.from(section.querySelectorAll('a')).map((a) => a.getAttribute('href'));
@@ -60,6 +60,7 @@ describe('AboutComponent', () => {
       '/features/story-video',
       '/features/watermark',
       '/features/infographic-maker',
+      '/features/merge-video',
     ]);
     const text = section.textContent!;
     const t = PRODUCT_FACTS.story;
@@ -70,6 +71,7 @@ describe('AboutComponent', () => {
     expect(text).toContain(`up to ${PRODUCT_FACTS.shorts.maxClips} ranked vertical clips`);
     expect(text).toContain('nothing is uploaded');
     expect(text).toContain(`Pick one of ${PRODUCT_FACTS.infographic.templates} templates`);
+    expect(text).toContain(`Join up to ${PRODUCT_FACTS.mergeVideo.maxFiles} videos and photos`);
   });
 
   it('does not describe the whole studio as a quiz tool, and uses no em dashes', () => {
