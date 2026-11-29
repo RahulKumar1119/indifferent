@@ -166,6 +166,11 @@ export const routes: Routes = [
       import('./pages/tools/watermark/watermark.component').then((m) => m.WatermarkComponent),
   },
   {
+    path: 'tools/merge-video',
+    loadComponent: () =>
+      import('./pages/tools/merge-video/merge-video.component').then((m) => m.MergeVideoComponent),
+  },
+  {
     path: 'tools/infographic-maker',
     loadComponent: () =>
       import('./pages/tools/infographic/infographic-maker.component').then((m) => m.InfographicMakerComponent),
