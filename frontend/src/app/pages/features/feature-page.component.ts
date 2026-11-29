@@ -51,6 +51,7 @@ const Q = PRODUCT_FACTS.quiz;
 const W = PRODUCT_FACTS.watermark;
 const T = PRODUCT_FACTS.story;
 const I = PRODUCT_FACTS.infographic;
+const M = PRODUCT_FACTS.mergeVideo;
 
 /** Shared template for product feature pages; content comes from FEATURE_DATA. */
 export const FEATURE_DATA: Record<string, FeatureData> = {
@@ -322,6 +323,65 @@ export const FEATURE_DATA: Record<string, FeatureData> = {
     ],
     guides: [],
     reviewed: '2026-11-14',
+  },
+  'merge-video': {
+    slug: 'merge-video',
+    title: 'Free Video Merger',
+    hook: 'Join videos and photos into one MP4, in any order, with music and a crossfade: free, private, in your browser.',
+    description:
+      `Add ${joinOr(M.videoFormats)} videos and ${joinOr(M.photoFormats)} photos, put them in order, and download one MP4. Choose the shape, how clips of another shape fit, a crossfade and a music track. Everything is joined in your browser, so your files are never uploaded.`,
+    bullets: [
+      'Reorder by dragging, or with the up and down buttons on a keyboard or a phone',
+      `Photos stay on screen for ${M.photoMinSeconds} to ${M.photoMaxSeconds} seconds, ${M.photoDefaultSeconds} by default`,
+      `Shapes: ${joinAnd(M.shapes)}, with a ${joinOr(M.fits)} for clips of another shape`,
+      `${joinOr(M.resolutions)} output, and an optional ${M.crossfadeSeconds} second crossfade between clips`,
+      `One music track with its own volume, over the clips' sound or in place of it, fading out over the last ${M.musicFadeSeconds === 1 ? 'second' : `${M.musicFadeSeconds} seconds`}`,
+      'Clips that already match are joined in seconds without re-encoding, so they keep their quality',
+    ],
+    steps: [
+      { title: 'Add your files', text: 'Drop in videos and photos. They are read from your disk, never uploaded.' },
+      { title: 'Put them in order', text: 'Drag the clips, or use the up and down buttons. Set how long each photo stays on screen, and remove anything you do not want.' },
+      { title: 'Choose the look', text: 'Pick a shape and how clips of another shape fit, a resolution, a crossfade, and music if you want it. Play the preview to check the order.' },
+      { title: 'Join and download', text: 'Start the join and keep the tab open. A progress bar shows the time left, and Cancel stops it. The MP4 downloads when it is done.' },
+    ],
+    cta: 'Merge videos now',
+    ctaLink: '/tools/merge-video',
+    specs: ['Free, no account', 'In-browser only', `${M.shapes.length} shapes`, `Up to ${M.maxFiles} files`],
+    limits: [
+      { label: 'Videos in', value: M.videoFormats.join(', ') },
+      { label: 'Photos in', value: M.photoFormats.join(', ') },
+      { label: 'Files', value: `Up to ${M.maxFiles}, and ${M.maxTotalMb} MB in total` },
+      { label: 'Length', value: `Up to ${M.maxOutputMinutes} minutes of joined video` },
+      { label: 'Video out', value: `${M.videoExport}, ${joinOr(M.resolutions)}` },
+      { label: 'First join', value: 'Downloads a video engine of about 30 MB once, then reuses the cached copy' },
+      { label: 'Account', value: 'None needed' },
+    ],
+    handling:
+      'Nothing is uploaded. Your videos, photos and music are joined by FFmpeg compiled to WebAssembly, running in your browser tab. The one network request involved is the first join, which downloads the video engine from the jsDelivr CDN. That request carries no part of your files. Nothing is saved: refreshing the page starts over.',
+    troubleshooting: [
+      {
+        q: 'Joining is slow.',
+        a: 'Clips of different sizes, photos, a new shape, a crossfade or music mean every frame is drawn again on your own device, which can take longer than the video plays. Choose 720p, keep the tab in front, and close other tabs. Clips from the same phone, joined at their original shape with no extras, are copied instead and take seconds.',
+      },
+      {
+        q: 'A file is not added.',
+        a: `The tool reads ${joinOr(M.videoFormats)} video and ${joinOr(M.photoFormats)} photos. A video your browser cannot play cannot be added either: convert it to MP4 with H.264 video and AAC audio and try again.`,
+      },
+      {
+        q: 'The page says I reached a limit.',
+        a: `A join can hold up to ${M.maxFiles} files, ${M.maxTotalMb} MB in total and ${M.maxOutputMinutes} minutes of video, so the browser does not run out of memory. Remove a clip or shorten a photo, or join in two parts.`,
+      },
+      {
+        q: 'The tab slows down or crashes.',
+        a: 'The join needs more memory than the browser can spare, which happens most on phones. Use fewer or shorter clips, choose 720p, and close other tabs.',
+      },
+      {
+        q: 'The preview does not match the download exactly.',
+        a: 'The preview plays your clips one after another to check the order and the framing. The crossfade and the mix of sound are only made in the download.',
+      },
+    ],
+    guides: ['landscape-to-vertical-video', 'mp4-vs-webm-formats'],
+    reviewed: '2026-11-29',
   },
   'txt-to-video-quiz': {
     slug: 'txt-to-video-quiz',

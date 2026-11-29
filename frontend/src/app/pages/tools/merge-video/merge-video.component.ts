@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { LucideDynamicIcon } from '@lucide/angular';
 import { PublicHeaderComponent } from '../../../shared/components/public-header/public-header.component';
 import { SiteFooterComponent } from '../../../shared/components/site-footer/site-footer.component';
-import { setPageSeo } from '../../../shared/seo';
+import { setJsonLd, setPageSeo } from '../../../shared/seo';
 import { CancelledError, EngineFile, MergeEngine } from './merge-engine';
 import {
   CROSSFADE_SECONDS,
@@ -336,6 +336,22 @@ export class MergeVideoComponent implements OnInit, OnDestroy {
       title: 'Merge Videos and Photos into One Video Free | Indifferent',
       description: 'Join several videos and photos into one MP4, reorder them, add music and a crossfade. Free, private, processed in your browser. Nothing uploads anywhere.',
       canonical: 'https://indifferent.fun/tools/merge-video/',
+    });
+    setJsonLd(this.document, 'software-merge-video', {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'Indifferent Video Merger',
+      url: 'https://indifferent.fun/tools/merge-video/',
+      applicationCategory: 'MultimediaApplication',
+      operatingSystem: 'Web',
+      description: 'Join videos and photos into one MP4 in your browser. Nothing is uploaded.',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD', description: 'Free, no account' },
+      featureList: [
+        'Join videos and photos in any order',
+        'Original, 9:16, 1:1, 16:9 and 4:5 shapes',
+        'Crossfade and a music track',
+        'Runs entirely in the browser',
+      ],
     });
   }
 

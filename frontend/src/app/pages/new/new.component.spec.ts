@@ -1,23 +1,24 @@
 import { TestBed } from '@angular/core/testing';
-import { provideLucideIcons, LucideSun, LucideMoon, LucideUser, LucideScissors, LucideFileText, LucideClapperboard, LucideFilm, LucideStamp } from '@lucide/angular';
+import { provideLucideIcons, LucideSun, LucideMoon, LucideUser, LucideScissors, LucideFileText, LucideClapperboard, LucideFilm, LucideMerge, LucideStamp } from '@lucide/angular';
 import { provideRouter } from '@angular/router';
 import { NewComponent } from './new.component';
 
 describe('NewComponent (#251)', () => {
   function open() {
-    TestBed.configureTestingModule({ imports: [NewComponent], providers: [provideRouter([]), provideLucideIcons(LucideSun, LucideMoon, LucideUser, LucideScissors, LucideFileText, LucideClapperboard, LucideFilm, LucideStamp)] });
+    TestBed.configureTestingModule({ imports: [NewComponent], providers: [provideRouter([]), provideLucideIcons(LucideSun, LucideMoon, LucideUser, LucideScissors, LucideFileText, LucideClapperboard, LucideFilm, LucideMerge, LucideStamp)] });
     const fixture = TestBed.createComponent(NewComponent);
     fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('links the four tools', () => {
+  it('links the five tools', () => {
     const el = open();
     const href = (id: string) => el.querySelector(`[data-testid="${id}"] a.cta`)!.getAttribute('href');
     expect(href('tool-shorts')).toBe('/shorts');
     expect(href('tool-quiz')).toBe('/projects/new');
     expect(href('tool-story')).toBe('/story');
     expect(href('tool-watermark')).toBe('/tools/add-watermark');
+    expect(href('tool-merge')).toBe('/tools/merge-video');
     expect(el.querySelectorAll('h1').length).toBe(1);
   });
 

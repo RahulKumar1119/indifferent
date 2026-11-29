@@ -78,6 +78,23 @@ export const PRODUCT_FACTS = {
     maxIcons: 20,
     languages: ['English', 'Spanish', 'French', 'German', 'Portuguese', 'Italian', 'Russian', 'Turkish', 'Indonesian', 'Vietnamese', 'Hindi', 'Marathi', 'Gujarati'],
   },
+  /** The browser-only merge video tool. product-facts.spec.ts compares each value with the tool's own code. */
+  mergeVideo: {
+    videoFormats: ['MP4', 'MOV', 'WebM'],
+    photoFormats: ['JPG', 'PNG', 'WebP'],
+    maxFiles: 20,
+    maxTotalMb: 500,
+    maxOutputMinutes: 10,
+    photoMinSeconds: 1,
+    photoMaxSeconds: 10,
+    photoDefaultSeconds: 3,
+    shapes: ['Original', '9:16', '1:1', '16:9', '4:5'],
+    fits: ['blurred background', 'black bars', 'crop to fill'],
+    resolutions: ['720p', '1080p'],
+    crossfadeSeconds: 0.5,
+    musicFadeSeconds: 1,
+    videoExport: 'MP4 (H.264 video, AAC audio)',
+  },
   pricing: 'Free during beta',
   /**
    * Per-account usage limits during the beta, as the API enforces them.

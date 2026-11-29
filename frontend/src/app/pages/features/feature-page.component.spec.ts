@@ -31,8 +31,8 @@ describe('FeaturePageComponent', () => {
 
   const slugs = Object.keys(FEATURE_DATA);
 
-  it('has a page for each of the five tools', () => {
-    expect(slugs.sort()).toEqual(['ai-shorts', 'infographic-maker', 'story-video', 'txt-to-video-quiz', 'watermark']);
+  it('has a page for each of the six tools', () => {
+    expect(slugs.sort()).toEqual(['ai-shorts', 'infographic-maker', 'merge-video', 'story-video', 'txt-to-video-quiz', 'watermark']);
   });
 
   for (const slug of slugs) {
@@ -78,7 +78,9 @@ describe('FeaturePageComponent', () => {
       it('has no stale figures, no unsupported tracking claims and no em dashes', async () => {
         const text = (await open(slug)).textContent!;
 
-        expect(text).not.toMatch(/10 ?min|10-minute|500 ?MB per|up to 500 MB upload/i);
+        // Old Shorts limits. The merge video tool really does stop at 10 minutes of output.
+        if (slug !== 'merge-video') expect(text).not.toMatch(/10 ?min|10-minute/i);
+        expect(text).not.toMatch(/500 ?MB per|up to 500 MB upload/i);
         expect(text).not.toMatch(/pans the|follows the speaker|tracking follows|speech density|viral/i);
         expect(text).not.toMatch(/restyle the captions|edit their boundaries|four caption presets/i);
         expect(text).not.toContain('\u2014');
@@ -145,6 +147,17 @@ describe('FeaturePageComponent', () => {
     expect(text).toContain('Nothing is uploaded');
     expect(text).toContain('Clear saved draft');
     expect(text).not.toContain('Guides');
+  });
+
+  it('Merge video page quotes the same facts as the tool and says nothing is uploaded', async () => {
+    const text = (await open('merge-video')).textContent!;
+    const m = PRODUCT_FACTS.mergeVideo;
+    for (const f of [...m.videoFormats, ...m.photoFormats, ...m.shapes, ...m.resolutions]) expect(text).withContext(f).toContain(f);
+    expect(text).toContain(`Up to ${m.maxFiles}, and ${m.maxTotalMb} MB in total`);
+    expect(text).toContain(`Up to ${m.maxOutputMinutes} minutes of joined video`);
+    expect(text).toContain(`${m.photoMinSeconds} to ${m.photoMaxSeconds} seconds`);
+    expect(text).toContain('Nothing is uploaded');
+    expect(text).toContain('jsDelivr');
   });
 
   it('keeps an unknown slug out of the index', async () => {

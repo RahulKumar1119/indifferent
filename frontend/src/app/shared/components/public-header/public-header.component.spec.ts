@@ -16,6 +16,7 @@ describe('PublicHeaderComponent', () => {
       '/features/txt-to-video-quiz',
       '/features/watermark',
       '/features/infographic-maker',
+      '/features/merge-video',
       '/features/ai-shorts',
       '/features/story-video',
       '/blog/quiz-videos-youtube',

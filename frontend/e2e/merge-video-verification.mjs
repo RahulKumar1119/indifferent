@@ -6,7 +6,9 @@
 // Serves dist/frontend/browser, uploads real clips of mixed shapes (a landscape video with sound, a portrait video
 // without sound, a square photo, a music file), exports through the page's own buttons and checks the downloaded MP4
 // with ffprobe: size, duration, audio present, and a frame from each clip by its colour. Also checks the fast join
-// (no re-encode), the cancel button, and that nothing but the core is fetched. Exit 1 on any failure.
+// (no re-encode), the cancel button, and that nothing but the core is fetched. The pages are served with the
+// report-only policy from customHttp.yml as an enforced header, so a worker or wasm step the policy would block fails
+// here. Exit 1 on any failure.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -44,6 +46,12 @@ ff('-f', 'lavfi', '-i', 'sine=f=220:d=2', f('music.mp3'));
 ff('-f', 'lavfi', '-i', 'color=c=red:s=480x270:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=440:d=2', ...H264, '-c:a', 'aac', '-ar', '44100', '-ac', '2', f('same-1.mp4'));
 ff('-f', 'lavfi', '-i', 'color=c=0x00c800:s=480x270:r=30:d=2', '-f', 'lavfi', '-i', 'sine=f=330:d=2', ...H264, '-c:a', 'aac', '-ar', '44100', '-ac', '2', f('same-2.mp4'));
 
+// --- the report-only policy from customHttp.yml, sent as an enforced header (as e2e/csp-verification.mjs does)
+const yml = fs.readFileSync(path.resolve(root, '../customHttp.yml'), 'utf8');
+const policyMatch = /key: Content-Security-Policy-Report-Only\s+value: >-\n((?:\s{10,}.*\n?)+)/.exec(yml);
+if (!policyMatch) throw new Error('could not read the report-only policy from customHttp.yml');
+const policy = policyMatch[1].split('\n').map((l) => l.trim()).filter(Boolean).join(' ').replace(/;?\s*report-uri [^;]*;?\s*$/, '');
+
 // --- static server with the single page app fallback
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp' };
 const server = http.createServer((req, res) => {
@@ -56,7 +64,7 @@ const server = http.createServer((req, res) => {
   let file = path.resolve(dist, '.' + path.posix.normalize('/' + p));
   const inside = file === dist || file.startsWith(dist + path.sep);
   if (p.includes('\0') || !inside || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
-  res.writeHead(200, { 'content-type': mime[path.extname(file)] ?? 'application/octet-stream' });
+  res.writeHead(200, { 'content-type': mime[path.extname(file)] ?? 'application/octet-stream', 'content-security-policy': policy });
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -76,6 +84,7 @@ const browser = await puppeteer.launch({
 await (await browser.target().createCDPSession()).send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
 
 const external = [];
+const violations = [];
 async function openPage() {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 1000 });
@@ -91,6 +100,10 @@ async function openPage() {
     return r.abort();
   });
   page.on('pageerror', (e) => console.log('  page error:', String(e).slice(0, 200)));
+  await page.evaluateOnNewDocument(() => {
+    document.addEventListener('securitypolicyviolation', (e) => console.log('CSP-VIOLATION ' + e.violatedDirective + ' ' + e.blockedURI));
+  });
+  page.on('console', (m) => m.text().startsWith('CSP-VIOLATION') && violations.push(m.text()));
   await page.goto(`${base}/tools/merge-video`, { waitUntil: 'networkidle0' });
   return page;
 }
@@ -240,6 +253,7 @@ console.log('cancel and try again:');
 }
 
 console.log('requests that left localhost:', [...new Set(external)].join('\n  ') || 'none');
+check(violations.length === 0, `no Content-Security-Policy violations${violations.length ? ': ' + [...new Set(violations)].join(', ') : ''}`);
 check(external.every((u) => u.startsWith('https://cdn.jsdelivr.net/npm/@ffmpeg/core-st@0.11.1/')), 'only the FFmpeg core was fetched from outside');
 
 await browser.close();

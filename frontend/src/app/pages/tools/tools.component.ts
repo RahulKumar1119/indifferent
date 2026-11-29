@@ -9,6 +9,7 @@ import { PublicHeaderComponent } from '../../shared/components/public-header/pub
 import { SiteFooterComponent } from '../../shared/components/site-footer/site-footer.component';
 
 const I = PRODUCT_FACTS.infographic;
+const M = PRODUCT_FACTS.mergeVideo;
 
 interface Tool {
   id: string;
@@ -68,8 +69,8 @@ interface Tool {
       <app-public-header />
       <header class="hero">
         <div class="wrap">
-          <h1>Six tools, <em>one studio.</em></h1>
-          <p class="lead">Make infographics, quiz videos and shorts, turn a story into a video, pick a thumbnail and watermark your files. The watermark tool and the infographic maker are free and run in your browser with no account.</p>
+          <h1>Seven tools, <em>one studio.</em></h1>
+          <p class="lead">Make infographics, quiz videos and shorts, turn a story into a video, join clips into one video, pick a thumbnail and watermark your files. The watermark tool, the infographic maker and the merge video tool are free and run in your browser with no account.</p>
         </div>
       </header>
       <main id="main">
@@ -160,6 +161,18 @@ export class ToolsComponent implements OnInit {
       ctaLabel: 'Open the infographic maker',
     },
     {
+      id: 'merge',
+      icon: 'merge',
+      title: 'Merge videos',
+      text: 'Join videos and photos into one MP4, in any order, with music and a crossfade. Files never leave your device.',
+      points: [`${M.videoFormats.join(', ')} video and ${M.photoFormats.join(', ')} photos`, `${M.shapes.join(', ')}, with a blurred background, bars or a crop`, `Up to ${M.maxFiles} files and ${M.maxOutputMinutes} minutes, ${M.resolutions.join(' or ')} MP4`],
+      image: { src: '/screenshots/tools-merge-video.webp', alt: 'The merge video tool: three clips in order, the preview of the joined video, and the shape, fit, resolution and music settings', w: 1280, h: 800 },
+      free: true,
+      infoLink: '/features/merge-video',
+      ctaLink: '/tools/merge-video',
+      ctaLabel: 'Open the merge video tool',
+    },
+    {
       id: 'quiz',
       icon: 'file-text',
       title: 'Quiz videos',
@@ -211,7 +224,7 @@ export class ToolsComponent implements OnInit {
 
   ngOnInit(): void {
     const url = 'https://indifferent.fun/tools/';
-    const description = 'Free creator tools: an in-browser infographic maker and image and video watermarking, plus TXT to quiz video, AI shorts, story to video and AI thumbnails.';
+    const description = 'Free creator tools: an in-browser infographic maker, video merger and image and video watermarking, plus TXT to quiz video, AI shorts, story to video and AI thumbnails.';
     this.title.setTitle('Free Creator Tools | Indifferent');
     this.meta.updateTag({ name: 'description', content: description });
     this.meta.updateTag({ property: 'og:title', content: 'Free Creator Tools | Indifferent' });

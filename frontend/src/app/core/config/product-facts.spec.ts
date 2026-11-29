@@ -5,6 +5,7 @@ import { FORMATS, FORMAT_IDS, LIMITS } from '../../pages/tools/infographic/infog
 import { LANGUAGES } from '../../pages/tools/infographic/languages';
 import { TEMPLATES } from '../../pages/tools/infographic/templates';
 import { THEMES } from '../../pages/tools/infographic/themes';
+import * as MERGE from '../../pages/tools/merge-video/merge-plan';
 
 describe('product facts', () => {
   it('formats lists the way the pages read them', () => {
@@ -95,6 +96,10 @@ describe('legal date', () => {
     expect(LEGAL_LAST_UPDATED >= '2026-11-14').toBeTrue();
   });
 
+  it('is not older than the merge video tool text added to the privacy policy and the terms (2026-11-29)', () => {
+    expect(LEGAL_LAST_UPDATED >= '2026-11-29').toBeTrue();
+  });
+
   it('reads as a long date in English', () => {
     expect(legalUpdatedLabel()).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
   });
@@ -121,5 +126,18 @@ describe('infographic facts', () => {
 
   it('lists the downloads the page offers', () => {
     expect(I.exports).toEqual(['PNG', 'JPG', 'PDF']);
+  });
+
+  it('matches the merge video tool\'s own limits', () => {
+    const M = PRODUCT_FACTS.mergeVideo;
+    expect(M.maxFiles).toBe(MERGE.MAX_FILES);
+    expect(M.maxTotalMb * 1024 * 1024).toBe(MERGE.MAX_TOTAL_BYTES);
+    expect(M.maxOutputMinutes * 60).toBe(MERGE.MAX_OUTPUT_SECONDS);
+    expect(M.photoMinSeconds).toBe(MERGE.PHOTO_MIN_SECONDS);
+    expect(M.photoMaxSeconds).toBe(MERGE.PHOTO_MAX_SECONDS);
+    expect(M.photoDefaultSeconds).toBe(MERGE.PHOTO_DEFAULT_SECONDS);
+    expect(M.crossfadeSeconds).toBe(MERGE.CROSSFADE_SECONDS);
+    expect(M.musicFadeSeconds).toBe(MERGE.MUSIC_FADE_SECONDS);
+    expect(M.shapes.map((s) => s.toLowerCase())).toEqual(MERGE.SHAPES.map((s) => s.toLowerCase()));
   });
 });
