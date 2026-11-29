@@ -22,6 +22,7 @@ describe('AboutComponent', () => {
     expect(page.querySelectorAll('h1').length).toBe(1);
     expect(page.querySelector('h1')?.textContent?.trim()).toBe('The studio behind the video.');
     expect(Array.from(page.querySelectorAll('h2')).map((h) => h.textContent?.trim())).toEqual([
+      'See the studio at work',
       'Our mission',
       'Six tools, one studio',
       'How a quiz film is made',
