@@ -6,12 +6,13 @@ import { filter } from 'rxjs';
 import { ThemeService } from './core/services/theme.service';
 import { clearJsonLd, robotsForUrl, setRobots } from './shared/seo';
 import { CookieBannerComponent } from './shared/components/cookie-consent/cookie-banner.component';
+import { FeedbackWidgetComponent } from './shared/components/feedback/feedback-widget.component';
 import { CookiePreferencesComponent } from './shared/components/cookie-consent/cookie-preferences.component';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, CookieBannerComponent, CookiePreferencesComponent],
-  template: '<router-outlet /><app-cookie-banner /><app-cookie-preferences />',
+  imports: [RouterOutlet, CookieBannerComponent, CookiePreferencesComponent, FeedbackWidgetComponent],
+  template: '<router-outlet /><app-cookie-banner /><app-cookie-preferences /><app-feedback-widget />',
 })
 export class App {
   constructor() {
