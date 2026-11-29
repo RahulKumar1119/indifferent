@@ -15,6 +15,12 @@ One account holds every quiz project, shorts job and story video, with progress,
 
 **Stack:** Angular 20 · Go 1.26 · AWS Step Functions · ECS Fargate · Amazon Polly · Transcribe · Bedrock
 
+## Demo
+
+[![Watch the Indifferent demo (1:14)](frontend/public/video/indifferent-demo-poster.jpg)](frontend/public/video/indifferent-demo.mp4)
+
+A 74-second narrated tour of every tool: quiz videos, AI Shorts, story to video, and the watermark, infographic and merge tools that run in your browser. Click the image to play the MP4 (3.8 MB, 1280×720, [captions](frontend/public/video/indifferent-demo.en.vtt)), or watch it on [indifferent.fun](https://indifferent.fun/#demo), [/tools/](https://indifferent.fun/tools/) and [/about/](https://indifferent.fun/about/). The site plays it only after a click, so no video loads with the page.
+
 ## Contents
 
 - [What it does](#what-it-does)
@@ -529,6 +535,7 @@ Mark correct answers with a `*` suffix. Multiple `*` markers are supported for m
 │   │   ├── shared/                 # Shared models and helpers
 │   │   └── types/                  # TypeScript domain types
 │   ├── public/                     # Manifest, icons, sitemap, robots.txt, OG image
+│   │   └── video/                  # Demo video (MP4), poster and WebVTT captions
 │   ├── src/environments/           # API URL, Google client ID, redirect URI
 │   └── scripts/prerender.mjs       # Post-build static prerender for SEO
 ├── deploy/                         # One-time and targeted AWS setup scripts
