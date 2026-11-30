@@ -249,6 +249,9 @@ class Campaigns(unittest.TestCase):
         self.assertEqual(dims[0]["DimensionName"], "campaign")
         self.assertEqual(dims[0]["DimensionValueSource"], "MESSAGE_TAG")
         self.assertTrue({"BOUNCE", "COMPLAINT", "SEND", "DELIVERY"} <= set(w["destination"]["MatchingEventTypes"]))
+        # The Privacy page promises no open or click tracking: SES adds a pixel and
+        # rewrites links only when these events are recorded.
+        self.assertFalse({"OPEN", "CLICK"} & set(w["destination"]["MatchingEventTypes"]))
         env = w["function"]["env"]
         self.assertEqual(env["CAMPAIGNS_MODE"], "off")
         self.assertEqual(env["CAMPAIGN_TEST_RECIPIENTS"], "")
@@ -354,11 +357,11 @@ class Campaigns(unittest.TestCase):
             self.assertNotIn(v, r.text, "an API secret was printed")
         self.assertIn("keeping 3 other variable(s) as they were", r.text)
 
-    def test_the_api_role_may_only_list_and_cancel_messages(self):
+    def test_the_api_role_may_only_schedule_list_and_cancel_messages(self):
         self.assertEqual(self.run_script("--apply").rc, 0)
         doc = self.world["other_policies"]["indifferent-fun-lambda-role/indifferent-fun-api-marketing"]
         (st,) = doc["Statement"]
-        self.assertEqual(sorted(st["Action"]), ["dynamodb:Query", "dynamodb:UpdateItem"])
+        self.assertEqual(sorted(st["Action"]), ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"])
         self.assertEqual(st["Resource"], "arn:aws:dynamodb:ap-south-1:%s:table/indifferent-fun-marketing" % ACCOUNT)
 
     def test_a_key_parameter_of_the_wrong_type_is_refused(self):

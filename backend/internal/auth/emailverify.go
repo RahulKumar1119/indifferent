@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 )
 
 const (
@@ -48,6 +51,11 @@ type EmailVerifier struct {
 	TokenTable string
 	BaseURL    string // for example https://indifferent.fun
 	Mailer     VerificationMailer
+	// Welcome schedules the welcome emails once a person who opted in has
+	// confirmed the address (#370): mail to an unconfirmed address is never
+	// sent, so the sequence starts here for password sign-ups. Nil schedules
+	// nothing.
+	Welcome WelcomeScheduler
 }
 
 func verifyTokenKey(token string) map[string]dbtypes.AttributeValue {
@@ -153,5 +161,32 @@ func (v *EmailVerifier) Verify(ctx context.Context, token string) error {
 		}
 		return fmt.Errorf("mark verified: %w", err)
 	}
+	v.welcomeIfOptedIn(ctx, userID)
 	return nil
+}
+
+// welcomeIfOptedIn schedules the welcome emails when the newly confirmed
+// account asked for promotional email at sign-up. Best effort.
+func (v *EmailVerifier) welcomeIfOptedIn(ctx context.Context, userID string) {
+	if v.Welcome == nil {
+		return
+	}
+	out, err := v.DB.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName:      aws.String(v.UsersTable),
+		Key:            userKey(userID),
+		ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		log.Printf("welcome_profile_lookup_failed user=%s err=%v", userID, err)
+		return
+	}
+	if !marketingprefs.MaySend(out.Item) {
+		return
+	}
+	// Only a sign-up's own consent starts the welcome, not one given later in
+	// Settings: someone who has used the product for months is not new.
+	if src := extractStringAttr(out.Item, marketingprefs.AttrConsentSource); src != marketingprefs.SourceSignupEmail {
+		return
+	}
+	scheduleWelcome(ctx, v.Welcome, userID, time.Now())
 }

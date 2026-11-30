@@ -23,9 +23,10 @@ set -euo pipefail
 #   6. EventBridge      indifferent-fun-campaigns-schedule: runs the worker every
 #                       5 minutes. No API Gateway route exists for it.
 #   7. API Lambda       indifferent-fun-api gets MARKETING_TABLE and the signing
-#                       key, and its role may cancel scheduled messages, so that
-#                       an unsubscribe (link, mail client button or Settings)
-#                       also cancels what was scheduled
+#                       key, and its role may schedule and cancel messages: a new
+#                       account that opted in gets the welcome sequence, and an
+#                       unsubscribe (link, mail client button or Settings) cancels
+#                       what was scheduled
 #
 # Unsubscribe links are signed with one key, kept as the SSM SecureString
 # /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY (made on the first --apply)
@@ -42,9 +43,10 @@ set -euo pipefail
 #                                  have opted in and confirmed its address)
 #   --mode live --confirm-live     send to everyone who opted in
 #
-# Nothing schedules campaign emails yet either: the welcome sequence and release
-# announcements add that, and their templates, in later changes. Until then a
-# run finds nothing due.
+# Once the API has MARKETING_TABLE (step 7), each new account that ticked the box
+# gets the five welcome emails scheduled: at sign-up with Google, when the
+# address is confirmed with email and password. They wait in the table while
+# the mode is off, and any more than two days late are skipped, not sent.
 #
 # Prerequisites: the SES identity for indifferent.fun is verified
 # (deploy/setup-ses-identity.sh) and the alerts topic exists
@@ -531,14 +533,14 @@ cat > "$TMP/api-policy.json" <<EOF
 {
   "Version": "2012-10-17",
   "Statement": [{
-    "Sid": "CancelScheduledPromotionalEmail",
+    "Sid": "ScheduleAndCancelPromotionalEmail",
     "Effect": "Allow",
-    "Action": ["dynamodb:Query", "dynamodb:UpdateItem"],
+    "Action": ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"],
     "Resource": "${TABLE_ARN}"
   }]
 }
 EOF
-act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: list and cancel a person's messages)" \
+act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: schedule the welcome emails, list and cancel a person's messages)" \
   aws iam put-role-policy --role-name "$API_ROLE" --policy-name "$API_POLICY" \
   --policy-document "file://${TMP}/api-policy.json"
 
@@ -612,8 +614,8 @@ cat <<EOF
 Before any real promotional email:
   0. Deploy the API code with POST /unsubscribe and /settings/marketing, and the
      frontend with the /unsubscribe page and the Settings switch.
-  1. Nothing schedules campaign emails until the welcome sequence and release
-     announcements ship, with their templates and unsubscribe links.
+  1. Sign up with a test address and the box ticked: five welcome emails are
+     scheduled (see the indifferent-fun-marketing table).
   2. Test with --mode allowlist --test-recipients <your addresses>, from an
      account that opted in and confirmed its address, and check the email in
      Gmail (SPF, DKIM and DMARC pass, the unsubscribe link works).

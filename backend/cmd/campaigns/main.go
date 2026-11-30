@@ -28,6 +28,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 
 	"github.com/rahul/indifferent/backend/internal/campaign"
+	"github.com/rahul/indifferent/backend/internal/campaign/welcome"
 	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/notifier"
 )
@@ -35,19 +36,19 @@ import (
 const (
 	defaultFrom    = "Indifferent <hello@indifferent.fun>"
 	defaultReplyTo = "support@indifferent.fun"
+	defaultBaseURL = "https://indifferent.fun"
 	// The page the link in the email opens, and the API address mail clients
 	// POST to for one-click unsubscribe.
 	defaultUnsubscribePage = "https://indifferent.fun/unsubscribe"
 	defaultOneClick        = "https://api.indifferent.fun/unsubscribe"
 )
 
-// templates are the campaign steps this build can send. None yet: the welcome
-// sequence and release announcements add theirs. A due message without a
-// template fails as no_template and is not sent.
-var templates = campaign.Templates{}
-
 func main() {
 	ctx := context.Background()
+
+	// The campaign steps this build can send. A due message without a template
+	// fails as no_template and is not sent.
+	templates := welcome.Templates(envOr("APP_BASE_URL", defaultBaseURL))
 
 	marketingTable := os.Getenv("MARKETING_TABLE")
 	usersTable := os.Getenv("USERS_TABLE")

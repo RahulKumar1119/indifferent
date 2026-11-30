@@ -166,10 +166,21 @@ describe('PrivacyComponent', () => {
     expect(text).not.toMatch(/deleted within \d+ days/i);
     expect(text).not.toMatch(/delete (your )?(account|data) (at any time|instantly|automatically)/i);
     expect(text).toContain('the app has no delete-account button yet');
-    expect(text).toContain('the site has no newsletter');
+    expect(text).toContain('The site has no newsletter sign-up form.');
     expect(text).toContain('We do not sell your content');
     expect(text).not.toContain('There is no cookie banner');
     expect(text).toContain('a cookie named indifferent_rt that our API sets');
+  });
+
+  it('describes product emails as they work: opt-in, unsubscribe, no tracking, kept 400 days (#370)', () => {
+    const text = render().textContent!;
+    expect(text).toContain('Product emails are optional and off unless you ask for them');
+    expect(text).toContain('a welcome email and four short emails with tips over the next two weeks');
+    expect(text).toContain('unsubscribe link that works without signing in');
+    expect(text).toContain('cancels the emails already planned');
+    expect(text).toContain('no tracking pixels and no tracked links');
+    expect(text).toContain('about 400 days');
+    expect(text).not.toContain('We send no marketing email');
   });
 
   it('discloses the Google Ads conversion on the sign-in click, and what it does not send', () => {
