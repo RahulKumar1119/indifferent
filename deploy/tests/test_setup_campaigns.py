@@ -35,7 +35,7 @@ READ = {("sts", "get-caller-identity"), ("sesv2", "get-email-identity"), ("sesv2
         ("sns", "get-topic-attributes"), ("dynamodb", "describe-table"), ("dynamodb", "describe-time-to-live"),
         ("dynamodb", "describe-continuous-backups"), ("sesv2", "get-configuration-set"),
         ("sesv2", "get-configuration-set-event-destinations"), ("iam", "get-role"), ("lambda", "get-function"),
-        ("lambda", "get-function-configuration"), ("lambda", "get-policy")}
+        ("lambda", "get-function-configuration"), ("lambda", "get-policy"), ("ssm", "get-parameter")}
 WRITE = {("dynamodb", "create-table"), ("dynamodb", "wait"), ("dynamodb", "update-time-to-live"),
          ("dynamodb", "update-continuous-backups"), ("sesv2", "create-configuration-set"),
          ("sesv2", "create-configuration-set-event-destination"), ("sesv2", "update-configuration-set-event-destination"),
@@ -43,7 +43,7 @@ WRITE = {("dynamodb", "create-table"), ("dynamodb", "wait"), ("dynamodb", "updat
          ("iam", "put-role-policy"), ("lambda", "create-function"), ("lambda", "update-function-code"),
          ("lambda", "wait"), ("lambda", "update-function-configuration"), ("lambda", "put-function-concurrency"),
          ("logs", "create-log-group"), ("logs", "put-retention-policy"), ("events", "put-rule"),
-         ("lambda", "add-permission"), ("events", "put-targets"), ("lambda", "invoke")}
+         ("lambda", "add-permission"), ("events", "put-targets"), ("lambda", "invoke"), ("ssm", "put-parameter")}
 
 def flag(name):
     return argv[argv.index(name) + 1] if name in argv else None
@@ -114,20 +114,48 @@ elif (service, op) == ("iam", "create-role"):
     w["role"] = {"trust": json.loads(file_arg(flag("--assume-role-policy-document")))}; save()
     print("arn:aws:iam::%s:role/%s" % (w["account"], flag("--role-name")))
 elif (service, op) == ("iam", "put-role-policy"):
-    w.setdefault("role", {})["policy"] = json.loads(file_arg(flag("--policy-document"))); save()
+    doc = json.loads(file_arg(flag("--policy-document")))
+    if flag("--role-name") == "indifferent-fun-campaigns-role":
+        w.setdefault("role", {})["policy"] = doc
+    else:
+        w.setdefault("other_policies", {})[flag("--role-name") + "/" + flag("--policy-name")] = doc
+    save()
+elif (service, op) == ("ssm", "get-parameter"):
+    prm = w.get("ssm", {}).get(flag("--name"))
+    if not prm:
+        sys.stderr.write("An error occurred (ParameterNotFound)\n"); sys.exit(254)
+    print(prm["Value"] if "--with-decryption" in argv else prm["Type"])
+elif (service, op) == ("ssm", "put-parameter"):
+    w.setdefault("ssm", {})[flag("--name")] = {"Type": flag("--type"), "Value": file_arg(flag("--value"))}; save()
+    print("1")
 elif (service, op) == ("lambda", "get-function"):
     if not w.get("function"):
         notfound()
 elif (service, op) == ("lambda", "get-function-configuration"):
-    if not w.get("function"):
-        notfound()
-    q = flag("--query")
-    print(w["function"]["env"].get(q.rsplit(".", 1)[1], "None"))
+    if flag("--function-name") == "indifferent-fun-api":
+        api = w.get("api_function")
+        if not api:
+            notfound()
+        print(json.dumps({"Environment": {"Variables": api["env"]}, "RevisionId": api["rev"], "LastUpdateStatus": "Successful"}))
+    else:
+        if not w.get("function"):
+            notfound()
+        q = flag("--query")
+        print(w["function"]["env"].get(q.rsplit(".", 1)[1], "None"))
 elif (service, op) == ("lambda", "create-function"):
-    w["function"] = {"env": json.loads(flag("--environment"))["Variables"], "timeout": flag("--timeout")}; save()
+    w["function"] = {"env": json.loads(file_arg(flag("--environment")))["Variables"], "timeout": flag("--timeout")}; save()
     print("arn")
 elif (service, op) == ("lambda", "update-function-configuration"):
-    w["function"]["env"] = json.loads(flag("--environment"))["Variables"]; save()
+    env = json.loads(file_arg(flag("--environment")))["Variables"]
+    if flag("--function-name") == "indifferent-fun-api":
+        if flag("--revision-id") != w["api_function"]["rev"]:
+            sys.stderr.write("An error occurred (PreconditionFailedException)\n"); sys.exit(254)
+        w["api_function"] = {"env": env, "rev": w["api_function"]["rev"] + "x"}
+        w.setdefault("api_updates", 0)
+        w["api_updates"] += 1
+    else:
+        w["function"]["env"] = env
+    save()
 elif (service, op) == ("lambda", "put-function-concurrency"):
     w["function"]["concurrency"] = flag("--reserved-concurrent-executions"); save()
 elif (service, op) == ("lambda", "get-policy"):
@@ -147,8 +175,13 @@ elif (service, op) == ("lambda", "invoke"):
 '''
 
 
+API_SECRETS = {"JWT_SECRET": "jwt-secret-value-123", "GOOGLE_CLIENT_SECRET": "oauth-secret-456", "USERS_TABLE": "indifferent-fun-users"}
+KEY_PARAM = "/indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY"
+
+
 def empty_account(**over):
-    w = {"account": ACCOUNT, "ses_account": {"production": "True", "max24": 50000.0, "rate": 14.0, "sent24": 3.0, "enabled": "True"}}
+    w = {"account": ACCOUNT, "ses_account": {"production": "True", "max24": 50000.0, "rate": 14.0, "sent24": 3.0, "enabled": "True"},
+         "api_function": {"env": dict(API_SECRETS), "rev": "rev-1"}}
     w.update(over)
     return w
 
@@ -290,6 +323,61 @@ class Campaigns(unittest.TestCase):
         self.assertEqual(r.rc, 0, r.text)
         self.assertEqual(self.world["function"]["env"]["CAMPAIGNS_MODE"], "live")
         self.assertIn("OK: the worker runs in mode live", r.text)
+
+    def test_the_signing_key_is_made_once_and_shared_with_both_lambdas(self):
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        key = self.world["ssm"][KEY_PARAM]
+        self.assertEqual(key["Type"], "SecureString")
+        self.assertRegex(key["Value"], r"^[0-9a-f]{64}$")
+        self.assertEqual(self.world["function"]["env"]["UNSUBSCRIBE_SIGNING_KEY"], key["Value"])
+        api = self.world["api_function"]["env"]
+        self.assertEqual(api["UNSUBSCRIBE_SIGNING_KEY"], key["Value"])
+        self.assertEqual(api["MARKETING_TABLE"], "indifferent-fun-marketing")
+        self.assertNotIn(key["Value"], r.text, "the key was printed")
+        for c in r.calls:
+            self.assertFalse(any(key["Value"] in a for a in c["argv"]), "the key was an argument: %s" % c["call"])
+
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        self.assertNotIn(["ssm", "put-parameter"], r.mutating())
+        self.assertEqual(self.world["ssm"][KEY_PARAM]["Value"], key["Value"])
+        self.assertIn("already set on indifferent-fun-api", r.text)
+        self.assertEqual(self.world["api_updates"], 1)
+
+    def test_the_api_environment_keeps_its_other_variables_and_secrets(self):
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        api = self.world["api_function"]["env"]
+        for k, v in API_SECRETS.items():
+            self.assertEqual(api[k], v)
+            self.assertNotIn(v, r.text, "an API secret was printed")
+        self.assertIn("keeping 3 other variable(s) as they were", r.text)
+
+    def test_the_api_role_may_only_list_and_cancel_messages(self):
+        self.assertEqual(self.run_script("--apply").rc, 0)
+        doc = self.world["other_policies"]["indifferent-fun-lambda-role/indifferent-fun-api-marketing"]
+        (st,) = doc["Statement"]
+        self.assertEqual(sorted(st["Action"]), ["dynamodb:Query", "dynamodb:UpdateItem"])
+        self.assertEqual(st["Resource"], "arn:aws:dynamodb:ap-south-1:%s:table/indifferent-fun-marketing" % ACCOUNT)
+
+    def test_a_key_parameter_of_the_wrong_type_is_refused(self):
+        self.world["ssm"] = {KEY_PARAM: {"Type": "String", "Value": "00" * 32}}
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 1)
+        self.assertIn("not SecureString", r.text)
+
+    def test_a_short_key_is_refused(self):
+        self.world["ssm"] = {KEY_PARAM: {"Type": "SecureString", "Value": "abcd"}}
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 1)
+        self.assertIn("not a hex key", r.text)
+
+    def test_no_api_function_stops_the_script(self):
+        del self.world["api_function"]
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 1)
+        self.assertIn("could not read indifferent-fun-api", r.text)
 
     def test_bad_arguments_are_refused_before_any_call(self):
         for args in (["--mode", "on"], ["--test-recipients", "not-an-address"], ["--test-recipients", "a@b.co, c@d.co"],

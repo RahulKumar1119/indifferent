@@ -62,6 +62,10 @@ func ParseAllowlist(s string) map[string]bool {
 type Recipient struct {
 	UserID string
 	Name   string
+	// UnsubscribeURL is this person's signed unsubscribe link, made by the
+	// worker. The template must show it in both the text and the HTML part;
+	// content without it is never sent (no_unsubscribe).
+	UnsubscribeURL string
 }
 
 // Content is one rendered email.
@@ -69,10 +73,6 @@ type Content struct {
 	Subject string
 	Text    string
 	HTML    string
-	// UnsubscribeURL is the one-click unsubscribe link, sent as the
-	// List-Unsubscribe header. It must be https. A message without one is
-	// never sent (no_unsubscribe).
-	UnsubscribeURL string
 }
 
 // Template renders one step of one campaign for one person.
@@ -148,6 +148,14 @@ type Worker struct {
 
 	Mode      Mode
 	Allowlist map[string]bool
+
+	// Unsubscribe signs the links. UnsubscribePage is the page the link in the
+	// email opens (https://indifferent.fun/unsubscribe); OneClick is the API
+	// address mail clients POST to (RFC 8058), sent as List-Unsubscribe. Without
+	// all three nothing is sent (no_unsubscribe).
+	Unsubscribe     *marketingprefs.Signer
+	UnsubscribePage string
+	OneClick        string
 
 	// Zero values mean the defaults above.
 	Batch        int
@@ -282,13 +290,19 @@ func (w *Worker) deliver(ctx context.Context, m Message, sum *Summary) {
 		w.finish(ctx, m, StatusFailed, ReasonNoTemplate, "", sum)
 		return
 	}
-	content, err := tmpl(Recipient{UserID: m.UserID, Name: strAttr(profile, "name")})
+	pageURL, oneClickURL, ok := w.unsubscribeLinks(m.UserID)
+	if !ok {
+		w.finish(ctx, m, StatusFailed, ReasonNoUnsubscribe, "", sum)
+		return
+	}
+	content, err := tmpl(Recipient{UserID: m.UserID, Name: strAttr(profile, "name"), UnsubscribeURL: pageURL})
 	if err != nil {
 		log.Printf("campaign render_failed %s err=%v", m, err)
 		w.finish(ctx, m, StatusFailed, ReasonRenderFailed, "", sum)
 		return
 	}
-	if !validUnsubscribeURL(content.UnsubscribeURL) {
+	if !strings.Contains(content.Text, pageURL) || !strings.Contains(content.HTML, pageURL) {
+		// Every promotional email shows how to stop them, in both parts.
 		w.finish(ctx, m, StatusFailed, ReasonNoUnsubscribe, "", sum)
 		return
 	}
@@ -299,7 +313,7 @@ func (w *Worker) deliver(ctx context.Context, m Message, sum *Summary) {
 		Text:    content.Text,
 		HTML:    content.HTML,
 		Headers: []notifier.Header{
-			{Name: "List-Unsubscribe", Value: "<" + content.UnsubscribeURL + ">"},
+			{Name: "List-Unsubscribe", Value: "<" + oneClickURL + ">"},
 			// RFC 8058 one-click unsubscribe, which Gmail and Yahoo require of bulk senders.
 			{Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click"},
 		},
@@ -411,9 +425,23 @@ func Backoff(attempts int) time.Duration {
 	return min(d, maxBackoff)
 }
 
-func validUnsubscribeURL(s string) bool {
+// unsubscribeLinks returns the page link for the email body and the one-click
+// address for the List-Unsubscribe header, both carrying the person's signed
+// token, or false when the worker cannot make them.
+func (w *Worker) unsubscribeLinks(userID string) (page, oneClick string, ok bool) {
+	if w.Unsubscribe == nil || !validBaseURL(w.UnsubscribePage) || !validBaseURL(w.OneClick) {
+		return "", "", false
+	}
+	q := "?t=" + url.QueryEscape(w.Unsubscribe.Token(userID))
+	return w.UnsubscribePage + q, w.OneClick + q, true
+}
+
+// validBaseURL accepts an https URL with no query, fragment or characters that
+// could break out of a header.
+func validBaseURL(s string) bool {
 	u, err := url.Parse(s)
-	return err == nil && u.Scheme == "https" && u.Host != "" && !strings.ContainsAny(s, "<> \r\n")
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.RawQuery == "" && u.Fragment == "" &&
+		!strings.ContainsAny(s, "<> \r\n\t\"")
 }
 
 func (w *Worker) outOfTime(ctx context.Context) bool {

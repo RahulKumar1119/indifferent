@@ -21,6 +21,8 @@ import (
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 	"github.com/google/uuid"
 	"github.com/rahul/indifferent/backend/internal/auth"
+	"github.com/rahul/indifferent/backend/internal/campaign"
+	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/models"
 	"github.com/rahul/indifferent/backend/internal/notifyprefs"
 	"github.com/rahul/indifferent/backend/internal/projectfail"
@@ -166,6 +168,17 @@ type APIHandler struct {
 	// (3 in 10 minutes). Tests replace it.
 	FeedbackLimiter     *PreviewLimiter
 	feedbackLimiterOnce sync.Once
+
+	// Unsubscribe checks the signed links in promotional email (#370). Nil
+	// switches POST /unsubscribe off (503); the Settings switch still works.
+	Unsubscribe *marketingprefs.Signer
+	// Campaigns cancels a person's scheduled promotional email when they
+	// unsubscribe. Nil skips that: the worker checks consent before every send
+	// anyway, so it only tidies up.
+	Campaigns *campaign.Store
+	// CampaignMetrics counts unsubscribes and cancelled messages. Nil records
+	// nothing.
+	CampaignMetrics *campaign.Metrics
 }
 
 // corsHeaders returns the standard CORS headers for all responses.
@@ -216,6 +229,14 @@ func (h *APIHandler) HandleRequest(ctx context.Context, req events.APIGatewayPro
 		return h.handleWithAuth(ctx, req, h.handleGetNotificationSettings)
 	case req.HTTPMethod == "PUT" && req.Path == "/settings/notifications":
 		return h.handleWithAuth(ctx, req, h.handleUpdateNotificationSettings)
+	case req.HTTPMethod == "GET" && req.Path == "/settings/marketing":
+		return h.handleWithAuth(ctx, req, h.handleGetMarketingSettings)
+	case req.HTTPMethod == "PUT" && req.Path == "/settings/marketing":
+		return h.handleWithAuth(ctx, req, h.handleUpdateMarketingSettings)
+	case req.HTTPMethod == "POST" && req.Path == "/unsubscribe":
+		return h.handleUnsubscribe(ctx, req)
+	case req.HTTPMethod == "GET" && req.Path == "/unsubscribe":
+		return h.handleUnsubscribeRedirect(req)
 	case req.HTTPMethod == "GET" && req.Path == "/projects":
 		return h.handleWithAuth(ctx, req, h.handleListProjects)
 	case req.HTTPMethod == "POST" && req.Path == "/projects":

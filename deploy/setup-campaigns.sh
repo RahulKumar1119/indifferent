@@ -22,6 +22,15 @@ set -euo pipefail
 #                       one run at a time (reserved concurrency 1)
 #   6. EventBridge      indifferent-fun-campaigns-schedule: runs the worker every
 #                       5 minutes. No API Gateway route exists for it.
+#   7. API Lambda       indifferent-fun-api gets MARKETING_TABLE and the signing
+#                       key, and its role may cancel scheduled messages, so that
+#                       an unsubscribe (link, mail client button or Settings)
+#                       also cancels what was scheduled
+#
+# Unsubscribe links are signed with one key, kept as the SSM SecureString
+# /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY (made on the first --apply)
+# and copied into both Lambdas. It is never printed or passed as an argument.
+# Making a new one (delete the parameter, re-run) breaks every link already sent.
 #
 # NOTHING IS SENT BY DEFAULT. A new worker starts with CAMPAIGNS_MODE=off, and a
 # re-run keeps whatever mode the live function has. The mode changes only when
@@ -62,6 +71,9 @@ set -euo pipefail
 #   aws cloudwatch delete-alarms --region ap-south-1 --alarm-names indifferent-fun-marketing-bounce-rate \
 #       indifferent-fun-marketing-complaint-rate indifferent-fun-campaigns-failed indifferent-fun-campaigns-errors
 #   aws sesv2 delete-configuration-set --configuration-set-name indifferent-marketing --region ap-south-1
+#   aws iam delete-role-policy --role-name indifferent-fun-lambda-role --policy-name indifferent-fun-api-marketing
+#   Remove MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY from indifferent-fun-api's environment (POST /unsubscribe then answers 503)
+#   aws ssm delete-parameter --name /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY --region ap-south-1
 #   The table has deletion protection; to delete it on purpose:
 #   aws dynamodb update-table --table-name indifferent-fun-marketing --no-deletion-protection-enabled --region ap-south-1
 #   aws dynamodb delete-table --table-name indifferent-fun-marketing --region ap-south-1
@@ -86,6 +98,10 @@ POLICY_NAME="${PROJECT}-campaigns-permissions"
 RULE="${PROJECT}-campaigns-schedule"
 SCHEDULE="rate(5 minutes)"
 TOPIC_NAME="${PROJECT}-email-alerts"
+KEY_PARAM="/${PROJECT}/campaigns/UNSUBSCRIBE_SIGNING_KEY"
+API_FUNCTION="${PROJECT}-api"
+API_ROLE="${PROJECT}-lambda-role"
+API_POLICY="${PROJECT}-api-marketing"
 
 BOUNCE_THRESHOLD="0.02"
 COMPLAINT_THRESHOLD="0.0005"
@@ -369,6 +385,37 @@ act "put inline policy ${POLICY_NAME} (SES send via ${CONFIG_SET}, suppression l
 
 # ---------------------------------------------------------------------------
 echo
+echo "=== 4b. Unsubscribe signing key ${KEY_PARAM} ==="
+KEY_FILE="$TMP/signing-key"
+KEY_TYPE=$(aws ssm get-parameter --name "$KEY_PARAM" --region "$REGION" --query 'Parameter.Type' --output text 2>/dev/null || echo "missing")
+case "$KEY_TYPE" in
+  SecureString) echo "Exists (SecureString)." ;;
+  missing)
+    put_key() {
+      (umask 077 && openssl rand -hex 32 | tr -d '\n' >"$KEY_FILE")
+      aws ssm put-parameter --name "$KEY_PARAM" --type SecureString \
+        --description "Signs the unsubscribe links in promotional email (#370)" \
+        --value "file://${KEY_FILE}" --region "$REGION" --query 'Version' --output text
+    }
+    act "create a random 32-byte signing key as the SecureString ${KEY_PARAM}" put_key ;;
+  *)
+    echo "ERROR: ${KEY_PARAM} exists as ${KEY_TYPE}, not SecureString. Replace it before running this." >&2
+    exit 1 ;;
+esac
+if $APPLY || [ "$KEY_TYPE" = "SecureString" ]; then
+  aws ssm get-parameter --name "$KEY_PARAM" --with-decryption --region "$REGION" \
+    --query 'Parameter.Value' --output text | (umask 077 && tr -d '\n' >"$KEY_FILE")
+  if ! [[ "$(cat "$KEY_FILE")" =~ ^[0-9a-f]{64,}$ ]]; then
+    echo "ERROR: ${KEY_PARAM} is not a hex key of at least 32 bytes." >&2
+    exit 1
+  fi
+else
+  # Dry run on a new account: nothing is written, so a placeholder will do.
+  (umask 077 && printf '%064d' 0 >"$KEY_FILE")
+fi
+
+# ---------------------------------------------------------------------------
+echo
 echo "=== 5. Lambda ${FUNCTION} ==="
 echo "Building ./cmd/campaigns (linux/amd64)..."
 (cd "$BACKEND_DIR" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o "${TMP}/bootstrap" ./cmd/campaigns)
@@ -402,13 +449,20 @@ if [ "$MODE_VALUE" = "allowlist" ] && [ "$RECIPIENT_COUNT" = "0" ]; then
   echo "NOTE: allowlist mode with no test recipients sends nothing; pass --test-recipients."
 fi
 
-ENV_JSON=$(MARKETING_TABLE="$TABLE" USERS_TABLE="$USERS_TABLE" SES_CONFIG_SET="$CONFIG_SET" \
+# The environment holds the signing key, so it goes through a private file.
+ENV_FILE_JSON="$TMP/campaigns-env.json"
+(umask 077 && MARKETING_TABLE="$TABLE" USERS_TABLE="$USERS_TABLE" SES_CONFIG_SET="$CONFIG_SET" \
   FROM_ADDRESS="$FROM_ADDRESS" REPLY_TO="$REPLY_TO" CAMPAIGNS_MODE="$MODE_VALUE" \
-  CAMPAIGN_TEST_RECIPIENTS="$RECIPIENTS_VALUE" SEND_RATE_PER_SECOND="$SEND_RATE_PER_SECOND" python3 -c '
-import json, os
+  CAMPAIGN_TEST_RECIPIENTS="$RECIPIENTS_VALUE" SEND_RATE_PER_SECOND="$SEND_RATE_PER_SECOND" \
+  python3 - "$KEY_FILE" "$ENV_FILE_JSON" <<'PY'
+import json, os, sys
 keys = ["MARKETING_TABLE", "USERS_TABLE", "SES_CONFIG_SET", "FROM_ADDRESS", "REPLY_TO",
         "CAMPAIGNS_MODE", "CAMPAIGN_TEST_RECIPIENTS", "SEND_RATE_PER_SECOND"]
-print(json.dumps({"Variables": {k: os.environ[k] for k in keys}}))')
+env = {k: os.environ[k] for k in keys}
+env["UNSUBSCRIBE_SIGNING_KEY"] = open(sys.argv[1]).read().strip()
+json.dump({"Variables": env}, open(sys.argv[2], "w"))
+PY
+)
 
 create_function() {
   if $ROLE_CREATED; then
@@ -421,7 +475,7 @@ create_function() {
       --architectures x86_64 --role "$ROLE_ARN" --zip-file "fileb://${TMP}/campaigns.zip" \
       --memory-size 256 --timeout 240 \
       --description "Sends due promotional emails (welcome sequence, release announcements)" \
-      --environment "$ENV_JSON" --region "$REGION" --query 'FunctionArn' --output text; then
+      --environment "file://${ENV_FILE_JSON}" --region "$REGION" --query 'FunctionArn' --output text; then
       return 0
     fi
     echo "create-function failed (attempt ${attempt}); retrying in 10s (new roles can take a moment)..."
@@ -435,7 +489,7 @@ update_function() {
     --zip-file "fileb://${TMP}/campaigns.zip" --region "$REGION" --query 'LastModified' --output text
   aws lambda wait function-updated --function-name "$FUNCTION" --region "$REGION"
   aws lambda update-function-configuration --function-name "$FUNCTION" --role "$ROLE_ARN" \
-    --timeout 240 --memory-size 256 --environment "$ENV_JSON" --region "$REGION" --query 'LastModified' --output text
+    --timeout 240 --memory-size 256 --environment "file://${ENV_FILE_JSON}" --region "$REGION" --query 'LastModified' --output text
   aws lambda wait function-updated --function-name "$FUNCTION" --region "$REGION"
 }
 
@@ -471,9 +525,72 @@ act "point ${RULE} at ${FUNCTION}" \
   aws events put-targets --rule "$RULE" --targets "Id=campaigns,Arn=${FUNCTION_ARN}" --region "$REGION"
 
 # ---------------------------------------------------------------------------
+echo
+echo "=== 7. API Lambda ${API_FUNCTION}: unsubscribe links and cancelling ==="
+cat > "$TMP/api-policy.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "CancelScheduledPromotionalEmail",
+    "Effect": "Allow",
+    "Action": ["dynamodb:Query", "dynamodb:UpdateItem"],
+    "Resource": "${TABLE_ARN}"
+  }]
+}
+EOF
+act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: list and cancel a person's messages)" \
+  aws iam put-role-policy --role-name "$API_ROLE" --policy-name "$API_POLICY" \
+  --policy-document "file://${TMP}/api-policy.json"
+
+# update-function-configuration REPLACES the whole environment, and the API's
+# holds secrets (JWT, OAuth). It is read into a private file, merged there with
+# the two new values, and written back with --revision-id so that a change made
+# in between makes the write fail instead of being overwritten. Nothing from it
+# is printed but counts.
+(umask 077 && aws lambda get-function-configuration --function-name "$API_FUNCTION" --region "$REGION" \
+  --output json >"$TMP/api-config.json") || {
+  echo "ERROR: could not read ${API_FUNCTION}. Run deploy/setup.sh first." >&2
+  exit 1
+}
+set +e
+(umask 077 && python3 - "$TMP/api-config.json" "$KEY_FILE" "$TABLE" "$TMP/api-env.json" <<'PY'
+import json, sys
+cfg = json.load(open(sys.argv[1]))
+if cfg.get("LastUpdateStatus") == "InProgress":
+    sys.stderr.write("the API function is still being updated; try again in a minute\n")
+    sys.exit(4)
+env = dict((cfg.get("Environment") or {}).get("Variables") or {})
+want = {"MARKETING_TABLE": sys.argv[3], "UNSUBSCRIBE_SIGNING_KEY": open(sys.argv[2]).read().strip()}
+if all(env.get(k) == v for k, v in want.items()):
+    print("already set; %d variable(s) in all" % len(env))
+    sys.exit(3)
+others = len([k for k in env if k not in want])
+env.update(want)
+json.dump({"Variables": env}, open(sys.argv[4], "w"))
+print("will set MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY, keeping %d other variable(s) as they were" % others)
+PY
+)
+API_RC=$?
+set -e
+if [ "$API_RC" -eq 3 ]; then
+  echo "MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY are already set on ${API_FUNCTION}."
+elif [ "$API_RC" -eq 0 ]; then
+  write_api_env() {
+    local rev
+    rev=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['RevisionId'])" "$TMP/api-config.json")
+    aws lambda update-function-configuration --function-name "$API_FUNCTION" --region "$REGION" \
+      --revision-id "$rev" --environment "file://${TMP}/api-env.json" --query 'LastModified' --output text
+    aws lambda wait function-updated --function-name "$API_FUNCTION" --region "$REGION"
+  }
+  act "add MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY to ${API_FUNCTION} (the other variables are written back as they were)" write_api_env
+else
+  exit 1
+fi
+
+# ---------------------------------------------------------------------------
 if $APPLY; then
   echo
-  echo "=== 7. Smoke test: one run, which reports its mode ==="
+  echo "=== 8. Smoke test: one run, which reports its mode ==="
   aws lambda invoke --function-name "$FUNCTION" --payload '{}' --cli-binary-format raw-in-base64-out \
     --region "$REGION" "${TMP}/smoke.json" >/dev/null
   if grep -q "\"mode\":\"${MODE_VALUE}\"" "${TMP}/smoke.json"; then
@@ -493,6 +610,8 @@ else
 fi
 cat <<EOF
 Before any real promotional email:
+  0. Deploy the API code with POST /unsubscribe and /settings/marketing, and the
+     frontend with the /unsubscribe page and the Settings switch.
   1. Nothing schedules campaign emails until the welcome sequence and release
      announcements ship, with their templates and unsubscribe links.
   2. Test with --mode allowlist --test-recipients <your addresses>, from an

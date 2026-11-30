@@ -189,11 +189,20 @@ func (s suppression) Suppressed(_ context.Context, email string) (bool, error) {
 
 func welcomeTemplate(r Recipient) (Content, error) {
 	return Content{
-		Subject:        "Welcome",
-		Text:           "Hi " + r.Name,
-		HTML:           "<p>Hi</p>",
-		UnsubscribeURL: "https://indifferent.fun/unsubscribe?t=" + r.UserID,
+		Subject: "Welcome",
+		Text:    "Hi " + r.Name + "\n\nUnsubscribe: " + r.UnsubscribeURL,
+		HTML:    `<p>Hi</p><p><a href="` + r.UnsubscribeURL + `">Unsubscribe</a></p>`,
 	}, nil
+}
+
+const testKey = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+
+func testSigner() *marketingprefs.Signer {
+	s, err := marketingprefs.NewSigner(testKey)
+	if err != nil {
+		panic(err)
+	}
+	return s
 }
 
 type fixture struct {
@@ -214,16 +223,19 @@ func newFixture(mode Mode) *fixture {
 		now:     t0,
 	}
 	f.w = &Worker{
-		Store:       f.store,
-		Users:       f.users,
-		UsersTable:  "users",
-		Mailer:      f.mail,
-		Suppression: suppression{},
-		Templates:   Templates{TemplateKey("welcome", "day-0"): welcomeTemplate},
-		Metrics:     NewMetrics(f.metrics, "welcome"),
-		Mode:        mode,
-		Now:         func() time.Time { return f.now },
-		Sleep:       func(context.Context, time.Duration) {},
+		Store:           f.store,
+		Users:           f.users,
+		UsersTable:      "users",
+		Mailer:          f.mail,
+		Suppression:     suppression{},
+		Templates:       Templates{TemplateKey("welcome", "day-0"): welcomeTemplate},
+		Metrics:         NewMetrics(f.metrics, "welcome"),
+		Mode:            mode,
+		Unsubscribe:     testSigner(),
+		UnsubscribePage: "https://indifferent.fun/unsubscribe",
+		OneClick:        "https://api.indifferent.fun/unsubscribe",
+		Now:             func() time.Time { return f.now },
+		Sleep:           func(context.Context, time.Duration) {},
 	}
 	var n atomic.Int64
 	f.w.NewToken = func() string { return fmt.Sprintf("tok-%d", n.Add(1)) }
@@ -289,11 +301,18 @@ func TestWorker_SendsAnOptedInMessageWithUnsubscribeHeadersAndTags(t *testing.T)
 		t.Fatalf("sent %d", len(f.mail.sent))
 	}
 	msg := f.mail.sent[0]
-	if msg.To != "a@example.com" || msg.Subject != "Welcome" || msg.Text != "Hi Asha" {
+	token := testSigner().Token("u1")
+	if msg.To != "a@example.com" || msg.Subject != "Welcome" || !strings.HasPrefix(msg.Text, "Hi Asha") {
 		t.Errorf("message %+v", msg)
 	}
+	if !strings.Contains(msg.Text, "https://indifferent.fun/unsubscribe?t="+token) {
+		t.Errorf("the body has no signed unsubscribe link: %q", msg.Text)
+	}
+	if id, err := testSigner().Verify(token); err != nil || id != "u1" {
+		t.Errorf("token names %q (%v)", id, err)
+	}
 	wantHeaders := []notifier.Header{
-		{Name: "List-Unsubscribe", Value: "<https://indifferent.fun/unsubscribe?t=u1>"},
+		{Name: "List-Unsubscribe", Value: "<https://api.indifferent.fun/unsubscribe?t=" + token + ">"},
 		{Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click"},
 	}
 	if fmt.Sprint(msg.Headers) != fmt.Sprint(wantHeaders) {
@@ -397,18 +416,30 @@ func TestWorker_SkipsSuppressedAddresses(t *testing.T) {
 	f.wantState(t, "u1", StatusSkipped, ReasonSuppressed)
 }
 
-func TestWorker_RefusesContentWithoutAnUnsubscribeLink(t *testing.T) {
-	for name, link := range map[string]string{
-		"none":          "",
-		"plain http":    "http://indifferent.fun/unsubscribe",
-		"header break":  "https://indifferent.fun/u\r\nBcc: x@example.com",
-		"angle bracket": "https://indifferent.fun/u>",
-	} {
+func TestWorker_RefusesToSendWithoutAnUnsubscribeLink(t *testing.T) {
+	cases := map[string]func(w *Worker){
+		"no signer":       func(w *Worker) { w.Unsubscribe = nil },
+		"no page":         func(w *Worker) { w.UnsubscribePage = "" },
+		"plain http page": func(w *Worker) { w.UnsubscribePage = "http://indifferent.fun/unsubscribe" },
+		"one-click header break": func(w *Worker) {
+			w.OneClick = "https://api.indifferent.fun/u\r\nBcc: x@example.com"
+		},
+		"one-click with a query": func(w *Worker) { w.OneClick = "https://api.indifferent.fun/u?x=1" },
+		"template leaves it out of the text": func(w *Worker) {
+			w.Templates[TemplateKey("welcome", "day-0")] = func(r Recipient) (Content, error) {
+				return Content{Subject: "S", Text: "no link", HTML: `<a href="` + r.UnsubscribeURL + `">u</a>`}, nil
+			}
+		},
+		"template leaves it out of the HTML": func(w *Worker) {
+			w.Templates[TemplateKey("welcome", "day-0")] = func(r Recipient) (Content, error) {
+				return Content{Subject: "S", Text: r.UnsubscribeURL, HTML: "<p>no link</p>"}, nil
+			}
+		},
+	}
+	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(ModeLive)
-			f.w.Templates[TemplateKey("welcome", "day-0")] = func(Recipient) (Content, error) {
-				return Content{Subject: "S", Text: "T", HTML: "H", UnsubscribeURL: link}, nil
-			}
+			change(f.w)
 			f.users.profiles["u1"] = optedIn("a@example.com")
 			f.schedule("u1")
 			f.run(t)
