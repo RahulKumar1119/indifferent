@@ -339,6 +339,10 @@ func (h *APIHandler) handleGoogleCallback(ctx context.Context, req events.APIGat
 		// introduced can still finish a sign-in; when present it must be well
 		// formed and it is sent to Google with the code.
 		CodeVerifier string `json:"codeVerifier"`
+		// MarketingConsent is the sign-up form's optional promotional email
+		// checkbox (#370). Absent means false. It only applies when this
+		// sign-in creates the account.
+		MarketingConsent bool `json:"marketingConsent"`
 	}
 	if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
 		return errorResponse(http.StatusBadRequest, "INVALID_BODY", "Invalid request body"), nil
@@ -351,7 +355,7 @@ func (h *APIHandler) handleGoogleCallback(ctx context.Context, req events.APIGat
 		return errorResponse(http.StatusBadRequest, "INVALID_INPUT", "Invalid code verifier"), nil
 	}
 
-	tokens, err := h.AuthService.Authenticate(ctx, body.Code, body.CodeVerifier)
+	tokens, err := h.AuthService.Authenticate(ctx, body.Code, body.CodeVerifier, auth.SignupOptions{MarketingConsent: body.MarketingConsent})
 	if err != nil {
 		if errors.Is(err, auth.ErrEmailTaken) {
 			return errorResponse(http.StatusConflict, "EMAIL_TAKEN", "An account with this email already exists"), nil
@@ -371,6 +375,9 @@ func (h *APIHandler) handleSignup(ctx context.Context, req events.APIGatewayProx
 		Email    string `json:"email"`
 		Name     string `json:"name"`
 		Password string `json:"password"`
+		// MarketingConsent is the optional promotional email checkbox (#370).
+		// Absent means false.
+		MarketingConsent bool `json:"marketingConsent"`
 	}
 	if err := json.Unmarshal([]byte(req.Body), &body); err != nil {
 		return errorResponse(http.StatusBadRequest, "INVALID_BODY", "Invalid request body"), nil
@@ -379,7 +386,8 @@ func (h *APIHandler) handleSignup(ctx context.Context, req events.APIGatewayProx
 		return errorResponse(http.StatusBadRequest, "INVALID_INPUT", "Email and password are required"), nil
 	}
 
-	tokens, err := h.PasswordAuth.SignUp(ctx, body.Email, strings.TrimSpace(body.Name), body.Password)
+	tokens, err := h.PasswordAuth.SignUpWithOptions(ctx, body.Email, strings.TrimSpace(body.Name), body.Password,
+		auth.SignupOptions{MarketingConsent: body.MarketingConsent})
 	if err != nil {
 		if errors.Is(err, auth.ErrEmailTaken) {
 			return errorResponse(http.StatusConflict, "EMAIL_TAKEN", "An account with this email already exists"), nil

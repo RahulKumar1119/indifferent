@@ -136,12 +136,15 @@ export class AuthService {
       );
   }
 
-  /** POST /auth/signup: register with email + password. */
-  signup(email: string, name: string, password: string): Observable<AuthTokens> {
+  /**
+   * POST /auth/signup: register with email + password. marketingConsent is the
+   * optional promotional email checkbox; it defaults to false.
+   */
+  signup(email: string, name: string, password: string, marketingConsent = false): Observable<AuthTokens> {
     return this.http
       .post<AuthTokens>(
         `${environment.apiUrl}/auth/signup`,
-        { email, name, password },
+        { email, name, password, marketingConsent },
         { withCredentials: true },
       )
       .pipe(tap((tokens) => this.setTokens(tokens)));

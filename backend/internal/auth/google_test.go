@@ -131,7 +131,7 @@ func TestAuthenticate_Success(t *testing.T) {
 		userInfoServer.URL,
 	)
 
-	tokens, err := svc.Authenticate(context.Background(), "valid-auth-code", "")
+	tokens, err := svc.Authenticate(context.Background(), "valid-auth-code", "", SignupOptions{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestLoginSessionRefreshRoundTrip(t *testing.T) {
 	httpClient := &testHTTPClient{client: http.DefaultClient}
 	loginSvc := newGoogleAuthServiceWithURLs(testConfig(), store, httpClient, tokenServer.URL, userInfoServer.URL)
 
-	tokens, err := loginSvc.Authenticate(context.Background(), "valid-auth-code", "")
+	tokens, err := loginSvc.Authenticate(context.Background(), "valid-auth-code", "", SignupOptions{})
 	if err != nil {
 		t.Fatalf("login failed: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestAuthenticate_GoogleTokenExchangeFailure(t *testing.T) {
 		userInfoServer.URL,
 	)
 
-	_, err := svc.Authenticate(context.Background(), "expired-code", "")
+	_, err := svc.Authenticate(context.Background(), "expired-code", "", SignupOptions{})
 	if err == nil {
 		t.Fatal("expected error for token exchange failure, got nil")
 	}
@@ -456,7 +456,7 @@ func TestAuthenticate_GoogleUserInfoFetchFailure(t *testing.T) {
 		userInfoServer.URL,
 	)
 
-	_, err := svc.Authenticate(context.Background(), "valid-auth-code", "")
+	_, err := svc.Authenticate(context.Background(), "valid-auth-code", "", SignupOptions{})
 	if err == nil {
 		t.Fatal("expected error for userinfo fetch failure, got nil")
 	}
@@ -511,7 +511,7 @@ func TestAuthenticate_DynamoDBUserUpsertFailure(t *testing.T) {
 		userInfoServer.URL,
 	)
 
-	_, err := svc.Authenticate(context.Background(), "valid-auth-code", "")
+	_, err := svc.Authenticate(context.Background(), "valid-auth-code", "", SignupOptions{})
 	if err == nil {
 		t.Fatal("expected error for DynamoDB user upsert failure, got nil")
 	}
@@ -567,7 +567,7 @@ func TestAuthenticate_SessionCreationFailure(t *testing.T) {
 		userInfoServer.URL,
 	)
 
-	_, err := svc.Authenticate(context.Background(), "valid-auth-code", "")
+	_, err := svc.Authenticate(context.Background(), "valid-auth-code", "", SignupOptions{})
 	if err == nil {
 		t.Fatal("expected error for session creation failure, got nil")
 	}
@@ -656,7 +656,7 @@ func TestAuthenticate_EmailTakenByPasswordUser(t *testing.T) {
 	tokenURL, userURL := googleOAuthServers(t, "google-user-999", "taken@example.com")
 	svc := newGoogleAuthServiceWithURLs(testConfig(), store, &testHTTPClient{client: http.DefaultClient}, tokenURL, userURL)
 
-	if _, err := svc.Authenticate(context.Background(), "code", ""); !errors.Is(err, ErrEmailTaken) {
+	if _, err := svc.Authenticate(context.Background(), "code", "", SignupOptions{}); !errors.Is(err, ErrEmailTaken) {
 		t.Fatalf("expected ErrEmailTaken, got: %v", err)
 	}
 }
@@ -668,7 +668,7 @@ func TestAuthenticate_SameGoogleUserRelogin(t *testing.T) {
 	tokenURL, userURL := googleOAuthServers(t, "google-user-123", "test@example.com")
 	svc := newGoogleAuthServiceWithURLs(testConfig(), store, &testHTTPClient{client: http.DefaultClient}, tokenURL, userURL)
 
-	tokens, err := svc.Authenticate(context.Background(), "code", "")
+	tokens, err := svc.Authenticate(context.Background(), "code", "", SignupOptions{})
 	if err != nil {
 		t.Fatalf("re-login failed: %v", err)
 	}
@@ -697,7 +697,7 @@ func exchangeBody(t *testing.T, codeVerifier string) url.Values {
 	}))
 	defer userInfoServer.Close()
 	svc := newGoogleAuthServiceWithURLs(testConfig(), &mockDynamoDBClient{}, &testHTTPClient{client: http.DefaultClient}, tokenServer.URL, userInfoServer.URL)
-	if _, err := svc.Authenticate(context.Background(), "the-code", codeVerifier); err != nil {
+	if _, err := svc.Authenticate(context.Background(), "the-code", codeVerifier, SignupOptions{}); err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
 	return received

@@ -324,7 +324,7 @@ DynamoDB is single-table per concern, with composite `PK`/`SK` keys:
 
 | Table | Item | PK | SK | Notes |
 |---|---|---|---|---|
-| `indifferent-fun-users` | User profile | `USER#<userId>` | `PROFILE` | Email, display name, password hash, notification preferences |
+| `indifferent-fun-users` | User profile | `USER#<userId>` | `PROFILE` | Email, display name, password hash, notification preferences, promotional email consent (`marketingConsent`, `marketingConsentAt`, `marketingConsentSource`, `marketingStatus`; opt-in only, absent means no) |
 | `indifferent-fun-users` | Email lookup | `EMAIL#<email>` | `PROFILE` | Unique email index used at signup/login |
 | `indifferent-fun-sessions` | Refresh session | `SESSION#<tokenHash>` | `SESSION` | User ID, token family, `rotated` flag, `expiresAt` TTL |
 | `indifferent-fun-projects` | Quiz project | `USER#<userId>` | `PROJECT#<projectId>` | Design, voice, status, S3 keys, branding, watermark, linked shorts job IDs |

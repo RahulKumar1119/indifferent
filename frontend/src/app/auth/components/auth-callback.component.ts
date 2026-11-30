@@ -48,9 +48,14 @@ export class AuthCallbackComponent implements OnInit {
       this.router.navigate(['/login'], { queryParams: { error: 'invalid_state' } });
       return;
     }
-    const body: { code: string; codeVerifier?: string } = { code };
+    const body: { code: string; codeVerifier?: string; marketingConsent?: boolean } = { code };
     if (flow.verifier) {
       body.codeVerifier = flow.verifier;
+    }
+    // Sent only when ticked; the API treats a missing value as no, and records it
+    // only if this sign-in creates the account (#370).
+    if (flow.marketingConsent) {
+      body.marketingConsent = true;
     }
     this.http
       .post<AuthTokens>(`${environment.apiUrl}/auth/google/callback`, body, { withCredentials: true })

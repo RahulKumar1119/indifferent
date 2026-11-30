@@ -16,7 +16,7 @@ func googleSignIn(t *testing.T, store *memoryDB, googleID, email string, verifie
 	t.Helper()
 	tokenURL, userURL := googleOAuthServersVerified(t, googleID, email, verified)
 	svc := newGoogleAuthServiceWithURLs(testConfig(), store, &testHTTPClient{client: http.DefaultClient}, tokenURL, userURL)
-	tokens, err := svc.Authenticate(context.Background(), "code", "")
+	tokens, err := svc.Authenticate(context.Background(), "code", "", SignupOptions{})
 	if err != nil {
 		return "", "", err
 	}

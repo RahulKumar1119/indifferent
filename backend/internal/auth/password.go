@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/models"
 )
 
@@ -102,24 +103,40 @@ func emailKey(email string) map[string]dbtypes.AttributeValue {
 	}
 }
 
+// SignupOptions are the choices a person makes on the sign-up form besides
+// their credentials. The zero value is the default: no promotional email.
+type SignupOptions struct {
+	// MarketingConsent is the state of the optional, unchecked-by-default
+	// "email me product tips" checkbox (#370). It only applies to an account
+	// this sign-up creates; an existing account is never subscribed by it.
+	MarketingConsent bool
+}
+
 // SignUp registers a new email/password user, creates a session family, and
-// returns the initial token pair (same shape as Google login).
+// returns the initial token pair (same shape as Google login). The account is
+// not subscribed to promotional email; see SignUpWithOptions.
 func (s *PasswordAuthService) SignUp(ctx context.Context, email, name, password string) (*models.AuthTokens, error) {
+	return s.SignUpWithOptions(ctx, email, name, password, SignupOptions{})
+}
+
+// SignUpWithOptions is SignUp with the sign-up form's other choices.
+func (s *PasswordAuthService) SignUpWithOptions(ctx context.Context, email, name, password string, opts SignupOptions) (*models.AuthTokens, error) {
 	email = normalizeEmail(email)
 	if err := validateCredentials(email, password); err != nil {
 		return nil, err
 	}
-	return s.signUp(ctx, email, name, password, true)
+	return s.signUp(ctx, email, name, password, opts, true)
 }
 
-func (s *PasswordAuthService) signUp(ctx context.Context, email, name, password string, allowRepair bool) (*models.AuthTokens, error) {
+func (s *PasswordAuthService) signUp(ctx context.Context, email, name, password string, opts SignupOptions, allowRepair bool) (*models.AuthTokens, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
 	}
 
 	userID := uuid.New().String()
-	now := time.Now().UTC().Format(time.RFC3339)
+	nowTime := time.Now()
+	now := nowTime.UTC().Format(time.RFC3339)
 
 	// Reserve the address first so a duplicate signup fails fast even if the
 	// profile write below has not happened yet.
@@ -135,7 +152,7 @@ func (s *PasswordAuthService) signUp(ctx context.Context, email, name, password 
 			// without a profile): verify and repair once, then retry. A
 			// live mapping still reports taken.
 			if allowRepair && s.repairOrphanEmail(ctx, email) {
-				return s.signUp(ctx, email, name, password, false)
+				return s.signUp(ctx, email, name, password, opts, false)
 			}
 			return nil, ErrEmailTaken
 		}
@@ -149,6 +166,9 @@ func (s *PasswordAuthService) signUp(ctx context.Context, email, name, password 
 		"name":         &dbtypes.AttributeValueMemberS{Value: name},
 		"passwordHash": &dbtypes.AttributeValueMemberS{Value: string(hash)},
 		"createdAt":    &dbtypes.AttributeValueMemberS{Value: now},
+	}
+	for k, v := range marketingprefs.SignupAttributes(opts.MarketingConsent, marketingprefs.SourceSignupEmail, nowTime) {
+		profile[k] = v
 	}
 	if s.Verifier != nil {
 		// Nobody has shown they own this address yet. Costly actions wait for
