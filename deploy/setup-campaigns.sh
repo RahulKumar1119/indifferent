@@ -22,6 +22,11 @@ set -euo pipefail
 #                       one run at a time (reserved concurrency 1)
 #   6. EventBridge      indifferent-fun-campaigns-schedule: runs the worker every
 #                       5 minutes. No API Gateway route exists for it.
+#   6b. Complaints      SNS topic indifferent-fun-marketing-feedback, which the
+#                       marketing config set publishes complaints to, and the Lambda
+#                       indifferent-fun-marketing-feedback (./backend/cmd/marketingfeedback)
+#                       that unsubscribes the account that complained and cancels
+#                       what was scheduled for it
 #   7. API Lambda       indifferent-fun-api gets MARKETING_TABLE and the signing
 #                       key, and its role may schedule and cancel messages: a new
 #                       account that opted in gets the welcome sequence, and an
@@ -87,6 +92,10 @@ set -euo pipefail
 #   Remove MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY from indifferent-fun-api's environment (POST /unsubscribe then answers 503)
 #   aws ssm delete-parameter --name /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY --region ap-south-1
 #   aws ssm delete-parameter --name /indifferent-fun/campaigns/GITHUB_WEBHOOK_SECRET --region ap-south-1
+#   aws sesv2 delete-configuration-set-event-destination --configuration-set-name indifferent-marketing --event-destination-name complaints --region ap-south-1
+#   aws lambda delete-function --function-name indifferent-fun-marketing-feedback --region ap-south-1
+#   aws sns delete-topic --topic-arn arn:aws:sns:ap-south-1:<account>:indifferent-fun-marketing-feedback --region ap-south-1
+#   (and the role indifferent-fun-marketing-feedback-role, as for the worker's role above)
 #   Remove the webhook in the repository's settings on GitHub.
 #   The table has deletion protection; to delete it on purpose:
 #   aws dynamodb update-table --table-name indifferent-fun-marketing --no-deletion-protection-enabled --region ap-south-1
@@ -112,6 +121,11 @@ POLICY_NAME="${PROJECT}-campaigns-permissions"
 RULE="${PROJECT}-campaigns-schedule"
 SCHEDULE="rate(5 minutes)"
 TOPIC_NAME="${PROJECT}-email-alerts"
+FEEDBACK_TOPIC="${PROJECT}-marketing-feedback"
+FEEDBACK_FUNCTION="${PROJECT}-marketing-feedback"
+FEEDBACK_ROLE="${PROJECT}-marketing-feedback-role"
+FEEDBACK_POLICY="${PROJECT}-marketing-feedback-permissions"
+COMPLAINT_DESTINATION="complaints"
 KEY_PARAM="/${PROJECT}/campaigns/UNSUBSCRIBE_SIGNING_KEY"
 WEBHOOK_PARAM="/${PROJECT}/campaigns/GITHUB_WEBHOOK_SECRET"
 GITHUB_REPOSITORY="RahulKumar1119/indifferent"
@@ -189,9 +203,13 @@ ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${ROLE_NAME}"
 FUNCTION_ARN="arn:aws:lambda:${REGION}:${ACCOUNT_ID}:function:${FUNCTION}"
 RULE_ARN="arn:aws:events:${REGION}:${ACCOUNT_ID}:rule/${RULE}"
 TOPIC_ARN="arn:aws:sns:${REGION}:${ACCOUNT_ID}:${TOPIC_NAME}"
+FEEDBACK_TOPIC_ARN="arn:aws:sns:${REGION}:${ACCOUNT_ID}:${FEEDBACK_TOPIC}"
+FEEDBACK_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${FEEDBACK_ROLE}"
+FEEDBACK_FUNCTION_ARN="arn:aws:lambda:${REGION}:${ACCOUNT_ID}:function:${FEEDBACK_FUNCTION}"
 
 BACKEND_DIR="$(cd "$(dirname "$0")/../backend" && pwd)"
 TMP="$(mktemp -d)"
+mkdir -p "$TMP/feedback"
 trap 'rm -rf "$TMP"' EXIT
 
 if $APPLY; then
@@ -359,6 +377,9 @@ put_alarm "${PROJECT}-campaigns-failed" "Indifferent/Campaigns" "Failed" Sum "$F
 put_alarm "${PROJECT}-campaigns-errors" "AWS/Lambda" "Errors" Sum "$ERROR_THRESHOLD" \
   "The campaign worker cannot read its queue. Scheduled emails are waiting." \
   "Name=FunctionName,Value=${FUNCTION}"
+put_alarm "${PROJECT}-marketing-feedback-errors" "AWS/Lambda" "Errors" Sum "$ERROR_THRESHOLD" \
+  "Complaints are not unsubscribing accounts. SES still suppresses the addresses; SNS retries the messages." \
+  "Name=FunctionName,Value=${FEEDBACK_FUNCTION}"
 
 # ---------------------------------------------------------------------------
 echo
@@ -563,6 +584,140 @@ else
 fi
 act "point ${RULE} at ${FUNCTION}" \
   aws events put-targets --rule "$RULE" --targets "Id=campaigns,Arn=${FUNCTION_ARN}" --region "$REGION"
+
+# ---------------------------------------------------------------------------
+echo
+echo "=== 6b. Complaints: ${FEEDBACK_TOPIC} -> ${FEEDBACK_FUNCTION} ==="
+# The topic. create-topic returns the existing one when it is there.
+if aws sns get-topic-attributes --topic-arn "$FEEDBACK_TOPIC_ARN" --region "$REGION" >/dev/null 2>&1; then
+  echo "Topic exists."
+else
+  act "create SNS topic ${FEEDBACK_TOPIC}" \
+    aws sns create-topic --name "$FEEDBACK_TOPIC" --region "$REGION" --query 'TopicArn' --output text
+fi
+cat > "$TMP/feedback-topic-policy.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "OnlyOurMarketingConfigSetPublishes",
+    "Effect": "Allow",
+    "Principal": {"Service": "ses.amazonaws.com"},
+    "Action": "sns:Publish",
+    "Resource": "${FEEDBACK_TOPIC_ARN}",
+    "Condition": {
+      "StringEquals": {"AWS:SourceAccount": "${ACCOUNT_ID}"},
+      "ArnLike": {"AWS:SourceArn": "${CONFIG_SET_ARN}"}
+    }
+  }]
+}
+EOF
+act "let only ${CONFIG_SET} publish to ${FEEDBACK_TOPIC}" \
+  aws sns set-topic-attributes --topic-arn "$FEEDBACK_TOPIC_ARN" --attribute-name Policy \
+  --attribute-value "file://${TMP}/feedback-topic-policy.json" --region "$REGION"
+
+# The role: read the email index and profiles, unsubscribe, cancel messages.
+cat > "$TMP/feedback-permissions.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "FindAndUnsubscribeTheAccount",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem"],
+      "Resource": "${USERS_TABLE_ARN}"
+    },
+    {
+      "Sid": "CancelWhatWasScheduled",
+      "Effect": "Allow",
+      "Action": ["dynamodb:Query", "dynamodb:UpdateItem"],
+      "Resource": "${TABLE_ARN}"
+    }
+  ]
+}
+EOF
+FEEDBACK_ROLE_CREATED=false
+if aws iam get-role --role-name "$FEEDBACK_ROLE" >/dev/null 2>&1; then
+  echo "Role ${FEEDBACK_ROLE} exists."
+else
+  act "create role ${FEEDBACK_ROLE}" \
+    aws iam create-role --role-name "$FEEDBACK_ROLE" --assume-role-policy-document "file://${TMP}/trust.json" \
+    --description "Unsubscribes accounts that complained about promotional email" --query 'Role.Arn' --output text
+  act "attach AWSLambdaBasicExecutionRole (CloudWatch Logs) to ${FEEDBACK_ROLE}" \
+    aws iam attach-role-policy --role-name "$FEEDBACK_ROLE" \
+    --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+  FEEDBACK_ROLE_CREATED=true
+fi
+act "put inline policy ${FEEDBACK_POLICY} (users: get and update; marketing table: query and update)" \
+  aws iam put-role-policy --role-name "$FEEDBACK_ROLE" --policy-name "$FEEDBACK_POLICY" \
+  --policy-document "file://${TMP}/feedback-permissions.json"
+
+echo "Building ./cmd/marketingfeedback (linux/amd64)..."
+(cd "$BACKEND_DIR" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o "${TMP}/feedback/bootstrap" ./cmd/marketingfeedback)
+(cd "$TMP/feedback" && zip -q -j feedback.zip bootstrap)
+FEEDBACK_ENV="{\"Variables\":{\"USERS_TABLE\":\"${USERS_TABLE}\",\"MARKETING_TABLE\":\"${TABLE}\",\"FEEDBACK_TOPIC_ARN\":\"${FEEDBACK_TOPIC_ARN}\"}}"
+create_feedback_function() {
+  if $FEEDBACK_ROLE_CREATED; then
+    echo "Waiting for the new role to propagate..."
+    sleep 12
+  fi
+  local attempt
+  for attempt in 1 2 3 4; do
+    if aws lambda create-function --function-name "$FEEDBACK_FUNCTION" --runtime provided.al2023 --handler bootstrap \
+      --architectures x86_64 --role "$FEEDBACK_ROLE_ARN" --zip-file "fileb://${TMP}/feedback/feedback.zip" \
+      --memory-size 128 --timeout 30 --description "Unsubscribes accounts that complained about promotional email" \
+      --environment "$FEEDBACK_ENV" --region "$REGION" --query 'FunctionArn' --output text; then
+      return 0
+    fi
+    echo "create-function failed (attempt ${attempt}); retrying in 10s..."
+    sleep 10
+  done
+  return 1
+}
+update_feedback_function() {
+  aws lambda update-function-code --function-name "$FEEDBACK_FUNCTION" \
+    --zip-file "fileb://${TMP}/feedback/feedback.zip" --region "$REGION" --query 'LastModified' --output text
+  aws lambda wait function-updated --function-name "$FEEDBACK_FUNCTION" --region "$REGION"
+  aws lambda update-function-configuration --function-name "$FEEDBACK_FUNCTION" --role "$FEEDBACK_ROLE_ARN" \
+    --timeout 30 --memory-size 128 --environment "$FEEDBACK_ENV" --region "$REGION" --query 'LastModified' --output text
+  aws lambda wait function-updated --function-name "$FEEDBACK_FUNCTION" --region "$REGION"
+}
+if aws lambda get-function --function-name "$FEEDBACK_FUNCTION" --region "$REGION" >/dev/null 2>&1; then
+  act "update code and configuration of ${FEEDBACK_FUNCTION}" update_feedback_function
+else
+  act "create function ${FEEDBACK_FUNCTION} (provided.al2023, 128 MB, 30 s)" create_feedback_function
+fi
+if aws lambda get-policy --function-name "$FEEDBACK_FUNCTION" --region "$REGION" --query 'Policy' --output text 2>/dev/null \
+  | grep -q "\"${FEEDBACK_TOPIC_ARN}\""; then
+  echo "SNS may already invoke ${FEEDBACK_FUNCTION}."
+else
+  act "let only ${FEEDBACK_TOPIC} invoke ${FEEDBACK_FUNCTION}" \
+    aws lambda add-permission --function-name "$FEEDBACK_FUNCTION" --statement-id "${FEEDBACK_TOPIC}" \
+    --action lambda:InvokeFunction --principal sns.amazonaws.com --source-arn "$FEEDBACK_TOPIC_ARN" \
+    --region "$REGION" --output text --query 'Statement'
+fi
+# subscribe returns the existing subscription for the same endpoint.
+act "subscribe ${FEEDBACK_FUNCTION} to ${FEEDBACK_TOPIC}" \
+  aws sns subscribe --topic-arn "$FEEDBACK_TOPIC_ARN" --protocol lambda \
+  --notification-endpoint "$FEEDBACK_FUNCTION_ARN" --region "$REGION" --query 'SubscriptionArn' --output text
+
+cat > "$TMP/complaints-destination.json" <<EOF
+{
+  "Enabled": true,
+  "MatchingEventTypes": ["COMPLAINT"],
+  "SnsDestination": {"TopicArn": "${FEEDBACK_TOPIC_ARN}"}
+}
+EOF
+HAS_COMPLAINTS=$(aws sesv2 get-configuration-set-event-destinations --configuration-set-name "$CONFIG_SET" --region "$REGION" \
+  --query "EventDestinations[?Name=='${COMPLAINT_DESTINATION}'].Name | [0]" --output text 2>/dev/null || echo "None")
+if [ "$HAS_COMPLAINTS" = "$COMPLAINT_DESTINATION" ]; then
+  act "update event destination ${COMPLAINT_DESTINATION} (complaints to ${FEEDBACK_TOPIC})" \
+    aws sesv2 update-configuration-set-event-destination --configuration-set-name "$CONFIG_SET" \
+    --event-destination-name "$COMPLAINT_DESTINATION" --event-destination "file://${TMP}/complaints-destination.json" --region "$REGION"
+else
+  act "add event destination ${COMPLAINT_DESTINATION} (complaints to ${FEEDBACK_TOPIC})" \
+    aws sesv2 create-configuration-set-event-destination --configuration-set-name "$CONFIG_SET" \
+    --event-destination-name "$COMPLAINT_DESTINATION" --event-destination "file://${TMP}/complaints-destination.json" --region "$REGION"
+fi
 
 # ---------------------------------------------------------------------------
 echo
