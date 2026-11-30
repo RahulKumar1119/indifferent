@@ -29,7 +29,8 @@ func TestRender_TheAnnouncementEmail(t *testing.T) {
 		t.Errorf("subject %q", c.Subject)
 	}
 	for _, want := range []string{"Caption &lt;Studio&gt;", "Captions fit now &amp; look good.", "Every line is measured.",
-		"A highlight without a title.", `href="` + unsub + `"`, "Version 1.11.0, released 3 December 2026."} {
+		"A highlight without a title.", `href="` + unsub + `"`, "Version 1.11.0, released 3 December 2026.",
+		`href="https://indifferent.fun/whats-new/v1.11.0"`} {
 		if !strings.Contains(c.HTML, want) {
 			t.Errorf("HTML lacks %q", want)
 		}

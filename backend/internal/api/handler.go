@@ -192,6 +192,8 @@ type APIHandler struct {
 	// Admins are the user ids that may use /admin/announcements. There is no
 	// role system in the app; this list, set by ADMIN_USER_IDS, is it.
 	Admins map[string]bool
+	// whatsNew caches GET /whats-new for a minute.
+	whatsNew whatsNewCache
 }
 
 // corsHeaders returns the standard CORS headers for all responses.
@@ -250,6 +252,8 @@ func (h *APIHandler) HandleRequest(ctx context.Context, req events.APIGatewayPro
 		return h.handleUnsubscribe(ctx, req)
 	case req.HTTPMethod == "GET" && req.Path == "/unsubscribe":
 		return h.handleUnsubscribeRedirect(req)
+	case req.HTTPMethod == "GET" && req.Path == "/whats-new":
+		return h.handleWhatsNew(ctx)
 	case req.HTTPMethod == "POST" && req.Path == "/webhooks/github":
 		return h.handleGitHubWebhook(ctx, req)
 	case isAdminAnnouncementsPath(req.Path):
