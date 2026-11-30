@@ -73,6 +73,10 @@ func noDB(t *testing.T) *mockDynamoDB {
 			fail()
 			return &dynamodb.GetItemOutput{}, nil
 		},
+		putItemFunc: func(context.Context, *dynamodb.PutItemInput, ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
+			fail()
+			return &dynamodb.PutItemOutput{}, nil
+		},
 		updateItemFunc: func(context.Context, *dynamodb.UpdateItemInput, ...func(*dynamodb.Options)) (*dynamodb.UpdateItemOutput, error) {
 			fail()
 			return &dynamodb.UpdateItemOutput{}, nil

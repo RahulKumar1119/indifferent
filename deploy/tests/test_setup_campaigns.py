@@ -177,6 +177,7 @@ elif (service, op) == ("lambda", "invoke"):
 
 API_SECRETS = {"JWT_SECRET": "jwt-secret-value-123", "GOOGLE_CLIENT_SECRET": "oauth-secret-456", "USERS_TABLE": "indifferent-fun-users"}
 KEY_PARAM = "/indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY"
+WEBHOOK_PARAM = "/indifferent-fun/campaigns/GITHUB_WEBHOOK_SECRET"
 
 
 def empty_account(**over):
@@ -270,14 +271,20 @@ class Campaigns(unittest.TestCase):
         statements = self.world["role"]["policy"]["Statement"]
         actions = {a for s in statements for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])}
         self.assertEqual(actions, {"ses:SendEmail", "ses:GetSuppressedDestination", "dynamodb:GetItem",
-                                   "dynamodb:UpdateItem", "dynamodb:Query"})
+                                   "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:Scan"})
         send = next(s for s in statements if s["Action"] == "ses:SendEmail")
         self.assertEqual(sorted(send["Resource"]), sorted([
             "arn:aws:ses:ap-south-1:%s:identity/indifferent.fun" % ACCOUNT,
             "arn:aws:ses:ap-south-1:%s:configuration-set/indifferent-marketing" % ACCOUNT]))
-        users = next(s for s in statements if s.get("Sid") == "ReadProfiles")
-        self.assertEqual(users["Action"], "dynamodb:GetItem")
+        users = next(s for s in statements if s.get("Sid") == "ReadProfilesAndFindTheAudience")
+        self.assertEqual(sorted(users["Action"]), ["dynamodb:GetItem", "dynamodb:Scan"])
         self.assertTrue(users["Resource"].endswith(":table/indifferent-fun-users"))
+        # Nothing may write to the users table.
+        for st in statements:
+            res = st["Resource"] if isinstance(st["Resource"], list) else [st["Resource"]]
+            acts = st["Action"] if isinstance(st["Action"], list) else [st["Action"]]
+            if any(r.endswith(":table/indifferent-fun-users") for r in res):
+                self.assertFalse({"dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"} & set(acts))
 
     def test_a_second_run_changes_nothing_it_does_not_need_to(self):
         self.assertEqual(self.run_script("--apply").rc, 0)
@@ -330,6 +337,15 @@ class Campaigns(unittest.TestCase):
     def test_the_signing_key_is_made_once_and_shared_with_both_lambdas(self):
         r = self.run_script("--apply")
         self.assertEqual(r.rc, 0, r.text)
+        hook = self.world["ssm"][WEBHOOK_PARAM]["Value"]
+        self.assertEqual(self.world["api_function"]["env"]["GITHUB_WEBHOOK_SECRET"], hook)
+        self.assertEqual(self.world["api_function"]["env"]["GITHUB_REPOSITORY"], "RahulKumar1119/indifferent")
+        self.assertNotIn("GITHUB_WEBHOOK_SECRET", self.world["function"]["env"], "the worker has no use for it")
+        self.assertNotIn(hook, r.text, "the webhook secret was printed")
+        for c in r.calls:
+            self.assertFalse(any(hook in a for a in c["argv"]), "the webhook secret was an argument: %s" % c["call"])
+        self.assertIn("Payload URL   https://api.indifferent.fun/webhooks/github", r.text)
+        self.assertIn("Releases only", r.text)
         key = self.world["ssm"][KEY_PARAM]
         self.assertEqual(key["Type"], "SecureString")
         self.assertRegex(key["Value"], r"^[0-9a-f]{64}$")
@@ -346,6 +362,9 @@ class Campaigns(unittest.TestCase):
         self.assertNotIn(["ssm", "put-parameter"], r.mutating())
         self.assertEqual(self.world["ssm"][KEY_PARAM]["Value"], key["Value"])
         self.assertIn("already set on indifferent-fun-api", r.text)
+        hook = self.world["ssm"][WEBHOOK_PARAM]
+        self.assertEqual(hook["Type"], "SecureString")
+        self.assertRegex(hook["Value"], r"^[0-9a-f]{64}$")
         self.assertEqual(self.world["api_updates"], 1)
 
     def test_the_api_environment_keeps_its_other_variables_and_secrets(self):
@@ -357,11 +376,27 @@ class Campaigns(unittest.TestCase):
             self.assertNotIn(v, r.text, "an API secret was printed")
         self.assertIn("keeping 3 other variable(s) as they were", r.text)
 
-    def test_the_api_role_may_only_schedule_list_and_cancel_messages(self):
+    def test_admins_are_set_when_given_and_kept_otherwise(self):
+        r = self.run_script("--apply", "--admin-user-ids", "0f8fad5b-d9cb-469f-a165-70867728950e,112233445566778899")
+        self.assertEqual(r.rc, 0, r.text)
+        self.assertEqual(self.world["api_function"]["env"]["ADMIN_USER_IDS"], "0f8fad5b-d9cb-469f-a165-70867728950e,112233445566778899")
+        self.assertIn("admins: 2 user id(s)", r.text)
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        self.assertEqual(self.world["api_function"]["env"]["ADMIN_USER_IDS"], "0f8fad5b-d9cb-469f-a165-70867728950e,112233445566778899")
+        self.assertIn("admins: 2 user id(s) (kept)", r.text)
+
+    def test_the_script_never_adds_the_webhook_to_github(self):
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        self.assertFalse(any(c["call"][0] not in ("sts", "sesv2", "sns", "dynamodb", "cloudwatch", "iam", "lambda", "logs", "events", "ssm")
+                             for c in r.calls))
+
+    def test_the_api_role_may_only_use_the_marketing_table(self):
         self.assertEqual(self.run_script("--apply").rc, 0)
         doc = self.world["other_policies"]["indifferent-fun-lambda-role/indifferent-fun-api-marketing"]
         (st,) = doc["Statement"]
-        self.assertEqual(sorted(st["Action"]), ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"])
+        self.assertEqual(sorted(st["Action"]), ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"])
         self.assertEqual(st["Resource"], "arn:aws:dynamodb:ap-south-1:%s:table/indifferent-fun-marketing" % ACCOUNT)
 
     def test_a_key_parameter_of_the_wrong_type_is_refused(self):
@@ -384,7 +419,7 @@ class Campaigns(unittest.TestCase):
 
     def test_bad_arguments_are_refused_before_any_call(self):
         for args in (["--mode", "on"], ["--test-recipients", "not-an-address"], ["--test-recipients", "a@b.co, c@d.co"],
-                     ["--frobnicate"], ["--mode"]):
+                     ["--frobnicate"], ["--mode"], ["--admin-user-ids", "a b"], ["--admin-user-ids", "x;rm"], ["--admin-user-ids"]):
             r = self.run_script("--apply", *args)
             self.assertEqual(r.rc, 1, args)
             self.assertEqual(r.calls, [], args)

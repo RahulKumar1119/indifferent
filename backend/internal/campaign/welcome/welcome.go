@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/rahul/indifferent/backend/internal/campaign"
+	"github.com/rahul/indifferent/backend/internal/campaign/emaillayout"
 )
 
 // Campaign is the campaign name: in keys, tags and metrics.
@@ -56,7 +57,10 @@ func Templates(baseURL string) campaign.Templates {
 	for _, e := range emails(base) {
 		e := e
 		out[campaign.TemplateKey(Campaign, e.step)] = func(r campaign.Recipient) (campaign.Content, error) {
-			return render(e, r, base)
+			return emaillayout.Render(emaillayout.Email{
+				Subject: e.Subject, Preheader: e.Preheader, Heading: e.Heading,
+				Intro: e.Intro, Items: e.Items, Outro: e.Outro, CTALabel: e.CTALabel, CTAURL: e.CTAURL,
+			}, r, base)
 		}
 	}
 	return out

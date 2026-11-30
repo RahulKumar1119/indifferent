@@ -26,7 +26,17 @@ set -euo pipefail
 #                       key, and its role may schedule and cancel messages: a new
 #                       account that opted in gets the welcome sequence, and an
 #                       unsubscribe (link, mail client button or Settings) cancels
-#                       what was scheduled
+#                       what was scheduled. For release announcements it also gets
+#                       GITHUB_WEBHOOK_SECRET, GITHUB_REPOSITORY and ADMIN_USER_IDS
+#
+# Release announcements: POST https://api.indifferent.fun/webhooks/github turns a
+# published GitHub release into a draft. The script makes the webhook secret
+# (/indifferent-fun/campaigns/GITHUB_WEBHOOK_SECRET) but does NOT add the webhook
+# to the repository: that is a change to the GitHub repository, done by hand once
+# (the steps are printed at the end). Admins, who edit, approve and send drafts at
+# /admin/announcements, are the user ids given with --admin-user-ids; a re-run
+# keeps the list the API already has. Announcements are only emailed in live mode.
+#
 #
 # Unsubscribe links are signed with one key, kept as the SSM SecureString
 # /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY (made on the first --apply)
@@ -76,6 +86,8 @@ set -euo pipefail
 #   aws iam delete-role-policy --role-name indifferent-fun-lambda-role --policy-name indifferent-fun-api-marketing
 #   Remove MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY from indifferent-fun-api's environment (POST /unsubscribe then answers 503)
 #   aws ssm delete-parameter --name /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY --region ap-south-1
+#   aws ssm delete-parameter --name /indifferent-fun/campaigns/GITHUB_WEBHOOK_SECRET --region ap-south-1
+#   Remove the webhook in the repository's settings on GitHub.
 #   The table has deletion protection; to delete it on purpose:
 #   aws dynamodb update-table --table-name indifferent-fun-marketing --no-deletion-protection-enabled --region ap-south-1
 #   aws dynamodb delete-table --table-name indifferent-fun-marketing --region ap-south-1
@@ -101,6 +113,9 @@ RULE="${PROJECT}-campaigns-schedule"
 SCHEDULE="rate(5 minutes)"
 TOPIC_NAME="${PROJECT}-email-alerts"
 KEY_PARAM="/${PROJECT}/campaigns/UNSUBSCRIBE_SIGNING_KEY"
+WEBHOOK_PARAM="/${PROJECT}/campaigns/GITHUB_WEBHOOK_SECRET"
+GITHUB_REPOSITORY="RahulKumar1119/indifferent"
+WEBHOOK_URL="https://api.${DOMAIN}/webhooks/github"
 API_FUNCTION="${PROJECT}-api"
 API_ROLE="${PROJECT}-lambda-role"
 API_POLICY="${PROJECT}-api-marketing"
@@ -115,6 +130,8 @@ NEW_MODE=""
 NEW_RECIPIENTS=""
 RECIPIENTS_GIVEN=false
 CONFIRM_LIVE=false
+NEW_ADMINS=""
+ADMINS_GIVEN=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=true ;;
@@ -125,6 +142,9 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "--test-recipients needs a comma-separated list" >&2; exit 1; }
       NEW_RECIPIENTS="$2"; RECIPIENTS_GIVEN=true; shift ;;
     --confirm-live) CONFIRM_LIVE=true ;;
+    --admin-user-ids)
+      [ $# -ge 2 ] || { echo "--admin-user-ids needs a comma-separated list of user ids" >&2; exit 1; }
+      NEW_ADMINS="$2"; ADMINS_GIVEN=true; shift ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
   shift
@@ -144,6 +164,17 @@ if $RECIPIENTS_GIVEN; then
   for a in "${_addrs[@]}"; do
     if ! [[ "$a" =~ ^[^@[:space:],]+@[^@[:space:],]+\.[^@[:space:],]+$ ]]; then
       echo "Not an email address in --test-recipients: '${a}'" >&2
+      exit 1
+    fi
+  done
+fi
+
+if $ADMINS_GIVEN; then
+  # User ids: UUIDs for email sign-ups, digits for Google. Nothing else.
+  IFS=',' read -r -a _ids <<< "$NEW_ADMINS"
+  for a in "${_ids[@]}"; do
+    if ! [[ "$a" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then
+      echo "Not a user id in --admin-user-ids: '${a}'" >&2
       exit 1
     fi
   done
@@ -355,15 +386,15 @@ cat > "$TMP/permissions.json" <<EOF
       "Resource": "*"
     },
     {
-      "Sid": "ReadProfiles",
+      "Sid": "ReadProfilesAndFindTheAudience",
       "Effect": "Allow",
-      "Action": "dynamodb:GetItem",
+      "Action": ["dynamodb:GetItem", "dynamodb:Scan"],
       "Resource": "${USERS_TABLE_ARN}"
     },
     {
-      "Sid": "WorkTheQueue",
+      "Sid": "WorkTheQueueAndScheduleAnnouncements",
       "Effect": "Allow",
-      "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"],
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"],
       "Resource": ["${TABLE_ARN}", "${TABLE_ARN}/index/due-index"]
     }
   ]
@@ -387,34 +418,41 @@ act "put inline policy ${POLICY_NAME} (SES send via ${CONFIG_SET}, suppression l
 
 # ---------------------------------------------------------------------------
 echo
-echo "=== 4b. Unsubscribe signing key ${KEY_PARAM} ==="
-KEY_FILE="$TMP/signing-key"
-KEY_TYPE=$(aws ssm get-parameter --name "$KEY_PARAM" --region "$REGION" --query 'Parameter.Type' --output text 2>/dev/null || echo "missing")
-case "$KEY_TYPE" in
-  SecureString) echo "Exists (SecureString)." ;;
-  missing)
-    put_key() {
-      (umask 077 && openssl rand -hex 32 | tr -d '\n' >"$KEY_FILE")
-      aws ssm put-parameter --name "$KEY_PARAM" --type SecureString \
-        --description "Signs the unsubscribe links in promotional email (#370)" \
-        --value "file://${KEY_FILE}" --region "$REGION" --query 'Version' --output text
-    }
-    act "create a random 32-byte signing key as the SecureString ${KEY_PARAM}" put_key ;;
-  *)
-    echo "ERROR: ${KEY_PARAM} exists as ${KEY_TYPE}, not SecureString. Replace it before running this." >&2
-    exit 1 ;;
-esac
-if $APPLY || [ "$KEY_TYPE" = "SecureString" ]; then
-  aws ssm get-parameter --name "$KEY_PARAM" --with-decryption --region "$REGION" \
-    --query 'Parameter.Value' --output text | (umask 077 && tr -d '\n' >"$KEY_FILE")
-  if ! [[ "$(cat "$KEY_FILE")" =~ ^[0-9a-f]{64,}$ ]]; then
-    echo "ERROR: ${KEY_PARAM} is not a hex key of at least 32 bytes." >&2
-    exit 1
+echo "=== 4b. Secrets: the unsubscribe signing key and the GitHub webhook secret ==="
+# ensure_secret PARAM FILE WHAT: makes PARAM a random 32-byte hex SecureString if
+# it does not exist, and leaves its value in FILE (private). Never printed or
+# passed as an argument. A dry run on a new account uses a placeholder.
+ensure_secret() {
+  local param="$1" file="$2" what="$3" type
+  type=$(aws ssm get-parameter --name "$param" --region "$REGION" --query 'Parameter.Type' --output text 2>/dev/null || echo "missing")
+  case "$type" in
+    SecureString) echo "${param}: exists (SecureString)." ;;
+    missing)
+      put_secret() {
+        (umask 077 && openssl rand -hex 32 | tr -d '\n' >"$file")
+        aws ssm put-parameter --name "$param" --type SecureString --description "$what (#370)" \
+          --value "file://${file}" --region "$REGION" --query 'Version' --output text
+      }
+      act "create a random 32-byte ${what} as the SecureString ${param}" put_secret ;;
+    *)
+      echo "ERROR: ${param} exists as ${type}, not SecureString. Replace it before running this." >&2
+      exit 1 ;;
+  esac
+  if $APPLY || [ "$type" = "SecureString" ]; then
+    aws ssm get-parameter --name "$param" --with-decryption --region "$REGION" \
+      --query 'Parameter.Value' --output text | (umask 077 && tr -d '\n' >"$file")
+    if ! [[ "$(cat "$file")" =~ ^[0-9a-f]{64,}$ ]]; then
+      echo "ERROR: ${param} is not a hex key of at least 32 bytes." >&2
+      exit 1
+    fi
+  else
+    (umask 077 && printf '%064d' 0 >"$file")
   fi
-else
-  # Dry run on a new account: nothing is written, so a placeholder will do.
-  (umask 077 && printf '%064d' 0 >"$KEY_FILE")
-fi
+}
+KEY_FILE="$TMP/signing-key"
+WEBHOOK_FILE="$TMP/webhook-secret"
+ensure_secret "$KEY_PARAM" "$KEY_FILE" "unsubscribe link signing key"
+ensure_secret "$WEBHOOK_PARAM" "$WEBHOOK_FILE" "GitHub webhook secret"
 
 # ---------------------------------------------------------------------------
 echo
@@ -528,19 +566,19 @@ act "point ${RULE} at ${FUNCTION}" \
 
 # ---------------------------------------------------------------------------
 echo
-echo "=== 7. API Lambda ${API_FUNCTION}: unsubscribe links and cancelling ==="
+echo "=== 7. API Lambda ${API_FUNCTION}: unsubscribe, welcome emails, release announcements ==="
 cat > "$TMP/api-policy.json" <<EOF
 {
   "Version": "2012-10-17",
   "Statement": [{
-    "Sid": "ScheduleAndCancelPromotionalEmail",
+    "Sid": "ScheduleCancelAndAnnounce",
     "Effect": "Allow",
-    "Action": ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+    "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"],
     "Resource": "${TABLE_ARN}"
   }]
 }
 EOF
-act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: schedule the welcome emails, list and cancel a person's messages)" \
+act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: schedule the welcome emails, cancel a person's messages, keep release drafts)" \
   aws iam put-role-policy --role-name "$API_ROLE" --policy-name "$API_POLICY" \
   --policy-document "file://${TMP}/api-policy.json"
 
@@ -555,27 +593,42 @@ act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: sched
   exit 1
 }
 set +e
-(umask 077 && python3 - "$TMP/api-config.json" "$KEY_FILE" "$TABLE" "$TMP/api-env.json" <<'PY'
+ADMINS_ARG="__keep__"
+if $ADMINS_GIVEN; then
+  ADMINS_ARG="$NEW_ADMINS"
+fi
+(umask 077 && python3 - "$TMP/api-config.json" "$TMP/api-env.json" "$TABLE" "$KEY_FILE" "$WEBHOOK_FILE" \
+  "$GITHUB_REPOSITORY" "$ADMINS_ARG" <<'PY'
 import json, sys
-cfg = json.load(open(sys.argv[1]))
+cfg_path, out, table, key_file, hook_file, repo, admins = sys.argv[1:8]
+cfg = json.load(open(cfg_path))
 if cfg.get("LastUpdateStatus") == "InProgress":
     sys.stderr.write("the API function is still being updated; try again in a minute\n")
     sys.exit(4)
 env = dict((cfg.get("Environment") or {}).get("Variables") or {})
-want = {"MARKETING_TABLE": sys.argv[3], "UNSUBSCRIBE_SIGNING_KEY": open(sys.argv[2]).read().strip()}
+want = {
+    "MARKETING_TABLE": table,
+    "UNSUBSCRIBE_SIGNING_KEY": open(key_file).read().strip(),
+    "GITHUB_WEBHOOK_SECRET": open(hook_file).read().strip(),
+    "GITHUB_REPOSITORY": repo,
+}
+if admins != "__keep__":
+    want["ADMIN_USER_IDS"] = ",".join(a.strip() for a in admins.split(",") if a.strip())
+count = len([a for a in (want.get("ADMIN_USER_IDS", env.get("ADMIN_USER_IDS", ""))).split(",") if a])
+print("admins: %d user id(s)%s" % (count, "" if admins != "__keep__" else " (kept)"))
 if all(env.get(k) == v for k, v in want.items()):
     print("already set; %d variable(s) in all" % len(env))
     sys.exit(3)
 others = len([k for k in env if k not in want])
 env.update(want)
-json.dump({"Variables": env}, open(sys.argv[4], "w"))
-print("will set MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY, keeping %d other variable(s) as they were" % others)
+json.dump({"Variables": env}, open(out, "w"))
+print("will set %s, keeping %d other variable(s) as they were" % (", ".join(sorted(want)), others))
 PY
 )
 API_RC=$?
 set -e
 if [ "$API_RC" -eq 3 ]; then
-  echo "MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY are already set on ${API_FUNCTION}."
+  echo "The promotional email settings are already set on ${API_FUNCTION}."
 elif [ "$API_RC" -eq 0 ]; then
   write_api_env() {
     local rev
@@ -584,7 +637,7 @@ elif [ "$API_RC" -eq 0 ]; then
       --revision-id "$rev" --environment "file://${TMP}/api-env.json" --query 'LastModified' --output text
     aws lambda wait function-updated --function-name "$API_FUNCTION" --region "$REGION"
   }
-  act "add MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY to ${API_FUNCTION} (the other variables are written back as they were)" write_api_env
+  act "update the promotional email settings of ${API_FUNCTION} (the other variables are written back as they were)" write_api_env
 else
   exit 1
 fi
@@ -620,4 +673,17 @@ Before any real promotional email:
      account that opted in and confirmed its address, and check the email in
      Gmail (SPF, DKIM and DMARC pass, the unsubscribe link works).
   3. Only then --mode live --confirm-live.
+
+Release announcements (once the API code is deployed, and with your approval,
+since this changes the GitHub repository's settings):
+  1. GitHub > Settings > Webhooks > Add webhook, on ${GITHUB_REPOSITORY}:
+       Payload URL   ${WEBHOOK_URL}
+       Content type  application/json
+       Secret        the value of ${WEBHOOK_PARAM}:
+                     aws ssm get-parameter --name ${WEBHOOK_PARAM} --with-decryption \
+                       --query Parameter.Value --output text --region ${REGION}
+       Events        "Let me select individual events" > Releases only
+  2. GitHub sends a ping; the API answers 200. Publish a release: a draft appears
+     at https://${DOMAIN}/admin/announcements for the admins (--admin-user-ids).
+  3. Nothing is emailed until an admin approves and sends it, in live mode.
 EOF

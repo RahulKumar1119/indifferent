@@ -152,6 +152,13 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    // Release announcements (#370). The API decides who is an admin.
+    path: 'admin/announcements',
+    loadComponent: () =>
+      import('./pages/admin/announcements.component').then((m) => m.AnnouncementsComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'privacy',
     loadComponent: () =>
       import('./pages/privacy/privacy.component').then((m) => m.PrivacyComponent),

@@ -675,3 +675,67 @@ func TestMetrics_UnknownValuesBecomeOther(t *testing.T) {
 	var none *Metrics
 	none.Sent("welcome") // a nil Metrics records nothing and does not panic
 }
+
+type moreTemplates struct {
+	t   Template
+	ok  bool
+	err error
+}
+
+func (m moreTemplates) Template(context.Context, string, string) (Template, bool, error) {
+	return m.t, m.ok, m.err
+}
+
+func TestWorker_AsksMoreForAStepWithoutATemplate(t *testing.T) {
+	f := newFixture(ModeLive)
+	f.w.Templates = Templates{}
+	f.w.More = moreTemplates{t: welcomeTemplate, ok: true}
+	f.users.profiles["u1"] = optedIn("a@example.com")
+	f.schedule("u1")
+	if sum := f.run(t); sum.Sent != 1 {
+		t.Errorf("summary %+v", sum)
+	}
+}
+
+func TestWorker_RetriesWhenMoreCannotBeRead(t *testing.T) {
+	f := newFixture(ModeLive)
+	f.w.Templates = Templates{}
+	f.w.More = moreTemplates{err: errors.New("table busy")}
+	f.users.profiles["u1"] = optedIn("a@example.com")
+	f.schedule("u1")
+	if sum := f.run(t); sum.Retried != 1 || len(f.mail.sent) != 0 {
+		t.Errorf("summary %+v", sum)
+	}
+	f.w.More = moreTemplates{ok: false}
+	f.now = t0.Add(5 * time.Minute)
+	f.run(t)
+	f.wantState(t, "u1", StatusFailed, ReasonNoTemplate)
+}
+
+func TestWorker_TellsOnDoneEveryFinalOutcome(t *testing.T) {
+	f := newFixture(ModeLive)
+	var mu sync.Mutex
+	got := map[string]string{}
+	f.w.OnDone = func(_ context.Context, m Message, status, reason string) {
+		mu.Lock()
+		defer mu.Unlock()
+		got[m.UserID] = status + "/" + reason
+	}
+	f.users.profiles["sent"] = optedIn("s@example.com")
+	f.users.profiles["skipped"] = map[string]dbtypes.AttributeValue{"email": str("k@example.com")}
+	f.schedule("sent")
+	f.schedule("skipped")
+	f.store.add(Message{UserID: "late", Campaign: "welcome", Step: "day-0", SendAt: t0.Add(-3 * 24 * time.Hour)})
+	f.store.add(Message{UserID: "dead", Campaign: "welcome", Step: "day-0", SendAt: t0, Status: StatusSending,
+		DueAt: t0.Add(-time.Minute), ClaimToken: "x", Attempts: 1})
+	f.run(t)
+	want := map[string]string{
+		"sent": "sent/", "skipped": "skipped/" + ReasonNoConsent,
+		"late": "skipped/" + ReasonTooLate, "dead": "failed/" + ReasonUnknownOutcome,
+	}
+	for u, w := range want {
+		if got[u] != w {
+			t.Errorf("%s: %q, want %q", u, got[u], w)
+		}
+	}
+}

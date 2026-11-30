@@ -26,6 +26,7 @@ import (
 	"github.com/rahul/indifferent/backend/internal/models"
 	"github.com/rahul/indifferent/backend/internal/notifyprefs"
 	"github.com/rahul/indifferent/backend/internal/projectfail"
+	"github.com/rahul/indifferent/backend/internal/release"
 	"github.com/rahul/indifferent/backend/internal/storage"
 	"github.com/rahul/indifferent/backend/internal/storymetrics"
 	"github.com/rahul/indifferent/backend/internal/videocopy"
@@ -179,6 +180,18 @@ type APIHandler struct {
 	// CampaignMetrics counts unsubscribes and cancelled messages. Nil records
 	// nothing.
 	CampaignMetrics *campaign.Metrics
+
+	// Release announcements (#370). Releases nil, or no webhook secret or
+	// repository, turns the webhook off (503).
+	Releases            *release.Store
+	GitHubWebhookSecret []byte
+	// GitHubRepository is "owner/name"; events from any other are ignored.
+	GitHubRepository string
+	// AllowPrereleases makes prereleases into drafts too. Off by default.
+	AllowPrereleases bool
+	// Admins are the user ids that may use /admin/announcements. There is no
+	// role system in the app; this list, set by ADMIN_USER_IDS, is it.
+	Admins map[string]bool
 }
 
 // corsHeaders returns the standard CORS headers for all responses.
@@ -237,6 +250,10 @@ func (h *APIHandler) HandleRequest(ctx context.Context, req events.APIGatewayPro
 		return h.handleUnsubscribe(ctx, req)
 	case req.HTTPMethod == "GET" && req.Path == "/unsubscribe":
 		return h.handleUnsubscribeRedirect(req)
+	case req.HTTPMethod == "POST" && req.Path == "/webhooks/github":
+		return h.handleGitHubWebhook(ctx, req)
+	case isAdminAnnouncementsPath(req.Path):
+		return h.handleAdminAnnouncements(ctx, req)
 	case req.HTTPMethod == "GET" && req.Path == "/projects":
 		return h.handleWithAuth(ctx, req, h.handleListProjects)
 	case req.HTTPMethod == "POST" && req.Path == "/projects":
