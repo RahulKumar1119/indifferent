@@ -100,6 +100,10 @@ describe('legal date', () => {
     expect(LEGAL_LAST_UPDATED >= '2026-11-29').toBeTrue();
   });
 
+  it('is not older than the product email text added to the privacy policy (#370, 2026-11-30)', () => {
+    expect(LEGAL_LAST_UPDATED >= '2026-11-30').toBeTrue();
+  });
+
   it('reads as a long date in English', () => {
     expect(legalUpdatedLabel()).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
   });

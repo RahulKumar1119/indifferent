@@ -111,6 +111,9 @@ type GoogleAuthConfig struct {
 	SessionTable string
 	// Signups tells the site owner about each new account (#297). Nil does nothing.
 	Signups *SignupAlerter
+	// Welcome schedules the welcome emails for a new account that opted in
+	// (#370). Nil schedules nothing.
+	Welcome WelcomeScheduler
 }
 
 // googleAuthService is the concrete implementation of GoogleAuthService.
@@ -344,6 +347,11 @@ func (s *googleAuthService) upsertUser(ctx context.Context, user *GoogleUserInfo
 	}
 	if isNew {
 		s.config.Signups.newAccount(ctx, user.Name, user.Email, "google")
+		// Google has confirmed the address, so the welcome can start now. An
+		// unconfirmed one would be skipped by the worker; it is not scheduled.
+		if opts.MarketingConsent && user.VerifiedEmail {
+			scheduleWelcome(ctx, s.config.Welcome, user.ID, nowTime)
+		}
 	}
 	return user.ID, 0, nil
 }
@@ -400,15 +408,21 @@ func (s *googleAuthService) linkToPasswordAccount(ctx context.Context, ownerID s
 
 	nowMs := time.Now().UnixMilli()
 	_, err = s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName:           aws.String(s.config.UsersTable),
-		Key:                 userKey(ownerID),
-		UpdateExpression:    aws.String("SET emailVerified = :yes, emailVerifiedAt = :at, sessionsRevokedBeforeMs = :ms, googleId = :gid REMOVE passwordHash"),
+		TableName: aws.String(s.config.UsersTable),
+		Key:       userKey(ownerID),
+		// The promotional email consent on the account was given by whoever
+		// typed the address, not by its owner, so it does not survive (#370).
+		UpdateExpression: aws.String("SET emailVerified = :yes, emailVerifiedAt = :at, sessionsRevokedBeforeMs = :ms, googleId = :gid, " +
+			"marketingConsent = :no, marketingStatus = :notsub " +
+			"REMOVE passwordHash, marketingConsentAt, marketingConsentSource"),
 		ConditionExpression: aws.String("attribute_exists(PK) AND attribute_exists(passwordHash)"),
 		ExpressionAttributeValues: map[string]dbtypes.AttributeValue{
-			":yes": &dbtypes.AttributeValueMemberBOOL{Value: true},
-			":at":  &dbtypes.AttributeValueMemberS{Value: time.Now().UTC().Format(time.RFC3339)},
-			":ms":  &dbtypes.AttributeValueMemberN{Value: strconv.FormatInt(nowMs, 10)},
-			":gid": &dbtypes.AttributeValueMemberS{Value: user.ID},
+			":yes":    &dbtypes.AttributeValueMemberBOOL{Value: true},
+			":at":     &dbtypes.AttributeValueMemberS{Value: time.Now().UTC().Format(time.RFC3339)},
+			":ms":     &dbtypes.AttributeValueMemberN{Value: strconv.FormatInt(nowMs, 10)},
+			":gid":    &dbtypes.AttributeValueMemberS{Value: user.ID},
+			":no":     &dbtypes.AttributeValueMemberBOOL{Value: false},
+			":notsub": &dbtypes.AttributeValueMemberS{Value: marketingprefs.StatusNotSubscribed},
 		},
 	})
 	if err != nil {

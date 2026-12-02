@@ -78,6 +78,7 @@ const dueShard = "DUE"
 
 // retention is how long a message item is kept after it is scheduled, for
 // delivery summaries and support questions. DynamoDB's TTL then deletes it.
+// The Privacy page says "about 400 days"; change both together.
 const retention = 400 * 24 * time.Hour
 
 // timeLayout is the stored time format. Fixed width UTC, so string order is
