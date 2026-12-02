@@ -1,4 +1,7 @@
-package welcome
+// Package emaillayout renders promotional email (#370): one responsive HTML
+// layout and a plain-text one, shared by every campaign so that each email
+// carries the same unsubscribe footer.
+package emaillayout
 
 import (
 	"bytes"
@@ -10,9 +13,31 @@ import (
 	"github.com/rahul/indifferent/backend/internal/campaign"
 )
 
+// Item is one block of an email: a title, a sentence or two and, optionally,
+// a link.
+type Item struct {
+	Title string
+	Text  string
+	URL   string
+	Link  string
+}
+
+// Email is the words of one email. Everything is plain text; the layouts
+// escape it.
+type Email struct {
+	Subject   string
+	Preheader string
+	Heading   string
+	Intro     []string
+	Items     []Item
+	Outro     []string
+	CTALabel  string
+	CTAURL    string
+}
+
 // view is what both layouts see.
 type view struct {
-	email
+	Email
 	Greeting       string
 	UnsubscribeURL string
 	SettingsURL    string
@@ -22,11 +47,11 @@ type view struct {
 // maxNameRunes bounds the name in the greeting.
 const maxNameRunes = 40
 
-// greetingName makes a stored display name safe to put in a greeting: no
+// GreetingName makes a stored display name safe to put in a greeting: no
 // control characters (no line breaks to fake a paragraph in the text part), no
 // characters that would read as a link or markup, at most 40 characters, and
 // only the first word. html/template escapes the HTML part on top of this.
-func greetingName(name string) string {
+func GreetingName(name string) string {
 	fields := strings.Fields(name)
 	if len(fields) == 0 {
 		return ""
@@ -45,15 +70,18 @@ func greetingName(name string) string {
 	return b.String()
 }
 
-func render(e email, r campaign.Recipient, base string) (campaign.Content, error) {
+// Render makes the email for one person, with links under base
+// (https://indifferent.fun) and the person's unsubscribe link in the footer.
+func Render(e Email, r campaign.Recipient, base string) (campaign.Content, error) {
+	base = strings.TrimRight(base, "/")
 	v := view{
-		email:          e,
+		Email:          e,
 		Greeting:       "Hi there,",
 		UnsubscribeURL: r.UnsubscribeURL,
 		SettingsURL:    base + "/profile/settings",
 		BaseURL:        base,
 	}
-	if n := greetingName(r.Name); n != "" {
+	if n := GreetingName(r.Name); n != "" {
 		v.Greeting = "Hi " + n + ","
 	}
 	var html, text bytes.Buffer
@@ -102,24 +130,30 @@ var htmlLayout = htmltemplate.Must(htmltemplate.New("html").Parse(`<!DOCTYPE htm
 {{- range .Items}}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px 0;">
 <tr><td style="padding:16px 18px;background-color:#F4EFE6;border-radius:8px;">
+{{- if .Title}}
 <p style="margin:0 0 4px 0;font-weight:600;color:#1A1714;">{{.Title}}</p>
-<p style="margin:0 0 8px 0;font-size:15px;">{{.Text}}</p>
-<a href="{{.URL}}" style="font-size:15px;font-weight:600;color:#A8481F;text-decoration:underline;">{{.Link}}</a>
+{{- end}}
+<p style="margin:0;font-size:15px;">{{.Text}}</p>
+{{- if .URL}}
+<p style="margin:8px 0 0 0;"><a href="{{.URL}}" style="font-size:15px;font-weight:600;color:#A8481F;text-decoration:underline;">{{.Link}}</a></p>
+{{- end}}
 </td></tr>
 </table>
 {{- end}}
+{{- if .CTAURL}}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 8px 0;">
 <tr><td style="border-radius:999px;background-color:#BC5227;">
 <a href="{{.CTAURL}}" style="display:inline-block;padding:14px 28px;font-weight:600;font-size:16px;color:#FFFBF6;text-decoration:none;border-radius:999px;">{{.CTALabel}}</a>
 </td></tr>
 </table>
+{{- end}}
 {{- range .Outro}}
 <p style="margin:16px 0 0 0;">{{.}}</p>
 {{- end}}
 <p style="margin:24px 0 0 0;">The Indifferent team</p>
 </td></tr>
 <tr><td style="padding:20px 4px 0 4px;font-family:Outfit,Inter,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:13px;line-height:1.6;color:#6B6560;">
-You get this email because you asked for product tips and updates when you signed up for Indifferent. Emails about your own videos are separate.<br>
+You get this email because you asked Indifferent for product tips and updates. Emails about your own videos are separate.<br>
 <a href="{{.UnsubscribeURL}}" style="color:#6B6560;text-decoration:underline;">Unsubscribe</a> &middot; <a href="{{.SettingsURL}}" style="color:#6B6560;text-decoration:underline;">Email settings</a> &middot; <a href="{{.BaseURL}}/privacy/" style="color:#6B6560;text-decoration:underline;">Privacy</a>
 </td></tr>
 </table>
@@ -137,18 +171,18 @@ var textLayout = texttemplate.Must(texttemplate.New("text").Parse(`{{.Heading}}
 {{range .Intro}}
 {{.}}
 {{end}}{{range .Items}}
-{{.Title}}
-{{.Text}}
-{{.Link}}: {{.URL}}
-{{end}}
+{{if .Title}}{{.Title}}
+{{end}}{{.Text}}
+{{if .URL}}{{.Link}}: {{.URL}}
+{{end}}{{end}}{{if .CTAURL}}
 {{.CTALabel}}: {{.CTAURL}}
-{{range .Outro}}
+{{end}}{{range .Outro}}
 {{.}}
 {{end}}
 The Indifferent team
 
 --
-You get this email because you asked for product tips and updates when you signed up for Indifferent. Emails about your own videos are separate.
+You get this email because you asked Indifferent for product tips and updates. Emails about your own videos are separate.
 Unsubscribe: {{.UnsubscribeURL}}
 Email settings: {{.SettingsURL}}
 `))

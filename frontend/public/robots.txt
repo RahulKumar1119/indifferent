@@ -16,5 +16,6 @@ Disallow: /settings
 Disallow: /auth/
 Disallow: /verify-email
 Disallow: /unsubscribe
+Disallow: /admin
 
 Sitemap: https://indifferent.fun/sitemap.xml

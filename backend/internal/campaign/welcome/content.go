@@ -1,15 +1,12 @@
 package welcome
 
+import "github.com/rahul/indifferent/backend/internal/campaign/emaillayout"
+
 // The words of the five emails. Every claim here is about something the
 // product does today; links go to pages that exist (the tests check each one
 // against the frontend's routes and articles).
 
-type item struct {
-	Title string
-	Text  string
-	URL   string
-	Link  string
-}
+type item = emaillayout.Item
 
 type email struct {
 	step      string

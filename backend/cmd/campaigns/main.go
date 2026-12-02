@@ -31,6 +31,7 @@ import (
 	"github.com/rahul/indifferent/backend/internal/campaign/welcome"
 	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/notifier"
+	"github.com/rahul/indifferent/backend/internal/release"
 )
 
 const (
@@ -48,7 +49,8 @@ func main() {
 
 	// The campaign steps this build can send. A due message without a template
 	// fails as no_template and is not sent.
-	templates := welcome.Templates(envOr("APP_BASE_URL", defaultBaseURL))
+	baseURL := envOr("APP_BASE_URL", defaultBaseURL)
+	templates := welcome.Templates(baseURL)
 
 	marketingTable := os.Getenv("MARKETING_TABLE")
 	usersTable := os.Getenv("USERS_TABLE")
@@ -79,8 +81,11 @@ func main() {
 	db := dynamodb.NewFromConfig(cfg)
 	ses := sesv2.NewFromConfig(cfg)
 
+	messages := &campaign.Store{DB: db, Table: marketingTable}
+	releases := &release.Store{DB: db, Table: marketingTable}
+	metrics := campaign.NewMetrics(os.Stdout, append(templates.Campaigns(), release.Campaign)...)
 	w := &campaign.Worker{
-		Store:      &campaign.Store{DB: db, Table: marketingTable},
+		Store:      messages,
 		Users:      db,
 		UsersTable: usersTable,
 		Mailer: &notifier.SESMailer{
@@ -89,9 +94,12 @@ func main() {
 			ReplyTo:   envOr("REPLY_TO", defaultReplyTo),
 			ConfigSet: configSet,
 		},
-		Suppression:  campaign.SESSuppression{Client: ses},
-		Templates:    templates,
-		Metrics:      campaign.NewMetrics(os.Stdout, templates.Campaigns()...),
+		Suppression: campaign.SESSuppression{Client: ses},
+		Templates:   templates,
+		// Release announcements an admin sent: their content is read from the table.
+		More:         &release.Templates{Store: releases, Base: baseURL},
+		OnDone:       release.Counter(releases),
+		Metrics:      metrics,
 		Mode:         mode,
 		Allowlist:    allow,
 		SendInterval: sendInterval(os.Getenv("SEND_RATE_PER_SECOND")),
@@ -100,7 +108,22 @@ func main() {
 		UnsubscribePage: envOr("UNSUBSCRIBE_PAGE_URL", defaultUnsubscribePage),
 		OneClick:        envOr("UNSUBSCRIBE_ONE_CLICK_URL", defaultOneClick),
 	}
-	lambda.Start(w.Run)
+	// Each run first schedules the emails of release announcements an admin
+	// sent, then sends what is due. Scheduling waits for live mode: in allowlist
+	// mode every other recipient would be skipped for good, and the release
+	// could not be sent to them later.
+	expander := &release.Expander{
+		Releases: releases, Messages: messages, Users: db, UsersTable: usersTable, Metrics: metrics,
+	}
+	lambda.Start(func(ctx context.Context) (campaign.Summary, error) {
+		if mode == campaign.ModeLive {
+			if err := expander.Run(ctx); err != nil {
+				// What was scheduled stays scheduled; the next run resumes.
+				log.Printf("release scheduling_failed err=%v", err)
+			}
+		}
+		return w.Run(ctx)
+	})
 }
 
 // sendInterval turns a sends-per-second setting into the pause between sends.
