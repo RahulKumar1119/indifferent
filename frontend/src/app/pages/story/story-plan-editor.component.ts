@@ -36,7 +36,10 @@ import {
   withNarration,
 } from './story-plan-structure';
 import { StoryPlanProblem, describeProblem } from './story-plan-problem';
-import { DEFAULT_STORY_PLAN_LIMITS, StockAsset, StoryPlanLimits, StoryPlanRecord } from './story-plan.models';
+import { DEFAULT_STORY_PLAN_LIMITS, MediaRef, PlanScene, StockAsset, StoryPlanLimits, StoryPlanRecord, toMediaRef } from './story-plan.models';
+import { formatOf, hasSpeakers, isVerbatim, lineWord } from './story-formats';
+import { StoryFormatPreviewComponent } from './story-format-preview.component';
+import { BackgroundEdit } from './story-plan.service';
 import { StoryPlanService } from './story-plan.service';
 import { StoryProblemComponent } from './story-problem.component';
 import { StoryVoicePreview } from './story-voice-preview';
@@ -50,7 +53,13 @@ import { videoBlocker } from './story-video-blockers';
  * results; everything is saved together, against the revision that was loaded,
  * so an edit made from an old copy is refused instead of overwriting a newer one.
  */
-type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
+type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem' | 'line';
+
+/** A background change not saved yet (#332). */
+type BackgroundPending = { kind: 'set'; asset: StockAsset } | { kind: 'clear' } | null;
+
+/** The picker's target when it is choosing the background, not a scene. */
+const BACKGROUND = -2;
 
 @Component({
   selector: 'app-story-plan-editor',
@@ -67,6 +76,7 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
     StoryProblemComponent,
     StorySceneCardComponent,
     StoryVideoPanelComponent,
+    StoryFormatPreviewComponent,
   ],
   styles: [`
     :host { display: block; }
@@ -119,6 +129,13 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
       .rail .save .ui-btn { flex: 1 1 auto; }
     }
     @media (prefers-reduced-motion: reduce) { .idx button { transition: none; } }
+    .bg { display: grid; gap: var(--space-md); grid-template-columns: minmax(0, 1fr); }
+    @media (min-width: 40rem) { .bg { grid-template-columns: 270px minmax(0, 1fr); align-items: start; } }
+    .bg h2 { margin: 0; font-size: var(--type-md); font-weight: 600; }
+    .bg-text { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+    .bg-text p { margin: 0; font-size: var(--type-sm); color: var(--color-ink-2); }
+    .bg-credit a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+    .bg-acts { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
   `],
   template: `
     <div class="ui-app">
@@ -146,16 +163,68 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
                 <div>
                   <h1 #heading tabindex="-1" class="ui-h1">Your video plan</h1>
                   <p class="ui-lead">
-                    Check each scene, change the narration, and choose a picture for it. Saving keeps your plan. When it looks
-                    right, make the video below the last scene.
+                    @if (verbatim()) {
+                      Check each {{ unit().toLowerCase() }} and choose a background for the video. Saving keeps your plan. When it
+                      looks right, make the video below the last {{ unit().toLowerCase() }}.
+                    } @else {
+                      Check each scene, change the narration, and choose a picture for it. Saving keeps your plan. When it looks
+                      right, make the video below the last scene.
+                    }
                   </p>
                 </div>
 
+                @if (verbatim()) {
+                  <section class="ui-card bg" aria-labelledby="bg-label" data-testid="background">
+                    <app-story-format-preview
+                      [format]="format()"
+                      [title]="plan.title ?? ''"
+                      [speakers]="speakerNames()"
+                      [lines]="previewLines()"
+                      [backgroundUrl]="backgroundAsset()?.previewUrl ?? ''"
+                      [language]="plan.language"
+                    />
+                    <div class="bg-text">
+                      <h2 id="bg-label">Background</h2>
+                      <p data-testid="background-state">
+                        @switch (backgroundState()) {
+                          @case ('asset') { One {{ backgroundAsset()?.type === 'video' ? 'clip' : 'photo' }} plays behind the whole video. }
+                          @case ('unavailable') { The photo library no longer has this background. Choose another. }
+                          @case ('error') { The background could not be loaded. Try again later, or choose another. }
+                          @default { No background yet. Choose a clip or a photo to play behind the whole video. }
+                        }
+                        @if (backgroundPending()) {
+                          <span data-testid="background-edited"> Not saved yet.</span>
+                        }
+                      </p>
+                      @if (backgroundAsset(); as a) {
+                        <p class="bg-credit">
+                          <a [href]="a.pageUrl" target="_blank" rel="noopener noreferrer" class="ui-link">{{ a.credit }}<span class="sr"> (opens in a new tab)</span></a>
+                        </p>
+                      }
+                      @if (plan.speakers?.length) {
+                        <p data-testid="speakers">Speakers: {{ speakerNames().join(' and ') }}</p>
+                      }
+                      <div class="bg-acts">
+                        <button type="button" id="background-choose" class="ui-btn ui-btn--secondary" [disabled]="saving()" (click)="openBackgroundPicker()">
+                          <svg lucideIcon="image" [size]="16" aria-hidden="true"></svg>
+                          {{ backgroundState() === 'none' ? 'Choose background' : 'Replace background' }}
+                        </button>
+                        @if (backgroundState() !== 'none') {
+                          <button type="button" class="ui-btn ui-btn--quiet" [disabled]="saving()" (click)="removeBackground()">
+                            <svg lucideIcon="trash-2" [size]="16" aria-hidden="true"></svg>
+                            Remove background
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  </section>
+                }
+
                 <section class="ui-card" aria-labelledby="hook-label">
-                  <h2 id="hook-label" class="hook-label">Opening line</h2>
-                  <p class="hook" [attr.lang]="plan.language">{{ plan.hook }}</p>
+                  <h2 id="hook-label" class="hook-label">{{ format() === 'reddit' ? 'Title' : 'Opening line' }}</h2>
+                  <p class="hook" [attr.lang]="plan.language">{{ format() === 'reddit' ? plan.title : plan.hook }}</p>
                   <p class="summary" data-testid="summary">
-                    {{ work().scenes.length }} scenes, about {{ roundedSeconds(plan.totalSeconds) }} seconds. The limit is 90.
+                    {{ work().scenes.length }} {{ unit().toLowerCase() }}s, about {{ roundedSeconds(plan.totalSeconds) }} seconds. The limit is 90.
                     @if (structureDirty()) {
                       <span data-testid="length-note"> The length is worked out again when you save.</span>
                     }
@@ -179,7 +248,7 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
 
               <aside class="rail" aria-label="Scenes and saving">
                 <nav aria-labelledby="index-title" data-testid="scene-index">
-                  <h2 id="index-title" class="idx-title">Scenes</h2>
+                  <h2 id="index-title" class="idx-title">{{ unit() }}s</h2>
                   <ol class="idx">
                     @for (item of indexItems(); track item.n) {
                       <li>
@@ -195,9 +264,10 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
                             @case ('chosen') { <svg lucideIcon="check" [size]="16" aria-hidden="true" class="ok"></svg> }
                             @case ('picked') { <svg lucideIcon="wand-sparkles" [size]="16" aria-hidden="true" class="auto"></svg> }
                             @case ('missing') { <svg lucideIcon="image" [size]="16" aria-hidden="true" class="miss"></svg> }
+                            @case ('line') { }
                             @default { <svg lucideIcon="triangle-alert" [size]="16" aria-hidden="true" class="bad"></svg> }
                           }
-                          Scene {{ item.n }}
+                          {{ unit() }} {{ item.n }}
                           <span class="word">{{ pictureWords[item.picture] }}</span>
                           @if (item.edited) {
                             <span class="ed" data-testid="index-edited"><span>, edited, not saved</span></span>
@@ -230,7 +300,10 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
                         [language]="plan.language"
                         [disabled]="saving()"
                         [edited]="isEdited(i)"
-                        [tools]="toolsFor(i)"
+                        [tools]="verbatim() ? null : toolsFor(i)"
+                        [lineOnly]="verbatim()"
+                        [unit]="unit()"
+                        [speaker]="speakerOf(plan.scenes[ws.src])"
                         [lengthPending]="ws.touched"
                         [voiceAvailable]="voicesOffered()"
                         [voice]="voicePreview.view(i)"
@@ -256,7 +329,10 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
                   [language]="plan.language"
                   [sceneCount]="plan.scenes.length"
                   [blocker]="videoReason()"
+                  [format]="format()"
+                  [speakers]="speakerNames()"
                   (voiceChange)="previewVoice.set($event)"
+                  (voicesChange)="previewVoices.set($event)"
                   (planChanged)="load()"
                   (goToScene)="focusScene($event)"
                 />
@@ -282,10 +358,12 @@ type ScenePicture = 'chosen' | 'picked' | 'missing' | 'problem';
           <p role="status" class="save-status" data-testid="save-status">
             @if (saving()) {
               Saving…
+            } @else if (dirty() && changedCount() === 0 && !structureDirty()) {
+              The background has changes that are not saved
             } @else if (dirty() && changedCount() === 0) {
               The scene order has changes that are not saved
             } @else if (dirty()) {
-              {{ changedCount() }} {{ changedCount() === 1 ? 'scene has' : 'scenes have' }} changes that are not saved
+              {{ changedCount() }} {{ unit().toLowerCase() }}{{ changedCount() === 1 ? ' has' : 's have' }} changes that are not saved
             } @else if (justSaved()) {
               <span class="saved">
                 <svg lucideIcon="check" [size]="16" aria-hidden="true"></svg>
@@ -362,7 +440,38 @@ export class StoryPlanEditorComponent implements OnInit, OnDestroy {
     const edits = this.edits();
     return this.work().scenes.filter((w, i) => sceneEdited(edits[i], w)).length;
   });
-  protected readonly dirty = computed(() => this.changedCount() > 0 || this.structureDirty());
+  protected readonly dirty = computed(() => this.changedCount() > 0 || this.structureDirty() || this.backgroundPending() !== null);
+
+  // Story formats (#332): a post, a dialogue or a chat has one background and no picture per line.
+  protected readonly format = computed(() => formatOf(this.record()?.plan));
+  protected readonly verbatim = computed(() => isVerbatim(this.format()));
+  protected readonly unit = computed(() => lineWord(this.format()));
+  protected readonly speakerNames = computed(() => (this.record()?.plan?.speakers ?? []).map((s) => s.name));
+  protected readonly backgroundPending = signal<BackgroundPending>(null);
+  /** The background as the page shows it: a pending pick first, then what is saved. */
+  protected readonly backgroundState = computed<'asset' | 'unavailable' | 'error' | 'none'>(() => {
+    const pending = this.backgroundPending();
+    if (pending?.kind === 'set') return 'asset';
+    if (pending?.kind === 'clear') return 'none';
+    const rec = this.record();
+    if (!rec?.plan?.background) return 'none';
+    const item = rec.backgroundMedia;
+    if (item?.asset) return 'asset';
+    return item?.status === 'unavailable' ? 'unavailable' : 'error';
+  });
+  protected readonly backgroundAsset = computed(() => {
+    const pending = this.backgroundPending();
+    if (pending?.kind === 'set') return pending.asset;
+    if (pending?.kind === 'clear') return null;
+    return this.record()?.backgroundMedia?.asset ?? null;
+  });
+  /** The lines as typed, for the preview. */
+  protected readonly previewLines = computed(() => {
+    const plan = this.record()?.plan;
+    return this.work().scenes.map((w) => ({ speaker: plan?.scenes[w.src]?.speaker ?? 0, text: w.narration }));
+  });
+  /** The two speakers' voices chosen in the video panel, for hearing a line in its own voice. */
+  protected readonly previewVoices = signal<string[]>([]);
   protected readonly views = computed(() => {
     const rec = this.record();
     return this.work().scenes.map((w) => sceneMediaView(rec!, w.src, w.pending));
@@ -384,6 +493,7 @@ export class StoryPlanEditorComponent implements OnInit, OnDestroy {
     picked: 'Picked for you',
     missing: 'No picture',
     problem: 'Picture problem',
+    line: '',
   };
   /** The scene last moved to from the index or edited; 0 when none yet. */
   protected readonly currentScene = signal(0);
@@ -512,8 +622,56 @@ export class StoryPlanEditorComponent implements OnInit, OnDestroy {
       // (made by an unsaved split) is asked for as the last saved one.
       scene: Math.min(index, Math.max(0, (rec.plan?.scenes.length ?? 1) - 1)),
       text: this.work().scenes[index]?.narration ?? '',
-      voice: this.previewVoice(),
+      voice: this.voiceFor(index),
     });
+  }
+
+  /** A dialogue's or a chat's line is heard in its speaker's voice; anything else in the chosen voice. */
+  private voiceFor(index: number): string {
+    const plan = this.record()?.plan;
+    const w = this.work().scenes[index];
+    const speaker = w && plan ? plan.scenes[w.src]?.speaker : undefined;
+    if (hasSpeakers(this.format()) && speaker) return this.previewVoices()[speaker - 1] ?? this.previewVoice();
+    return this.previewVoice();
+  }
+
+  protected speakerOf(scene: PlanScene): string {
+    return scene.speaker ? (this.speakerNames()[scene.speaker - 1] ?? '') : '';
+  }
+
+  /** Opens the picker for the background, searching with the words the plan suggested. */
+  protected openBackgroundPicker(): void {
+    const plan = this.record()?.plan;
+    if (!plan) return;
+    const search: PlanScene = {
+      narration: '',
+      description: '',
+      keywords: plan.backgroundKeywords ?? [],
+      mediaType: plan.backgroundType ?? 'video',
+      duration: 0,
+    };
+    this.pickerScene = BACKGROUND;
+    this.picker().open(search, 0, this.currentBackground());
+  }
+
+  private currentBackground(): MediaRef | null {
+    const pending = this.backgroundPending();
+    if (pending?.kind === 'set') return toMediaRef(pending.asset);
+    if (pending?.kind === 'clear') return null;
+    return this.record()?.plan?.background ?? null;
+  }
+
+  protected removeBackground(): void {
+    this.justSaved.set(false);
+    this.backgroundPending.set(this.record()?.plan?.background ? { kind: 'clear' } : null);
+    afterNextRender(() => this.document.getElementById('background-choose')?.focus(), { injector: this.injector });
+  }
+
+  private backgroundEdit(): BackgroundEdit | undefined {
+    const pending = this.backgroundPending();
+    if (pending?.kind === 'set') return { media: toMediaRef(pending.asset) };
+    if (pending?.kind === 'clear') return { clear: true };
+    return undefined;
   }
 
   protected setNarration(index: number, text: string): void {
@@ -579,6 +737,13 @@ export class StoryPlanEditorComponent implements OnInit, OnDestroy {
 
   protected onPicked(asset: StockAsset): void {
     const rec = this.record();
+    if (rec && this.pickerScene === BACKGROUND) {
+      this.justSaved.set(false);
+      const saved = rec.plan?.background;
+      const same = saved && saved.provider === asset.provider && saved.type === asset.type && saved.id === asset.id;
+      this.backgroundPending.set(same ? null : { kind: 'set', asset });
+      return;
+    }
     if (!rec || this.pickerScene < 0) return;
     this.justSaved.set(false);
     this.work.update((w) => pickFor(rec, w, this.pickerScene, asset));
@@ -614,6 +779,7 @@ export class StoryPlanEditorComponent implements OnInit, OnDestroy {
 
   /** What the index says about a scene's picture. An auto-picked one is told apart so the user can see which to check. */
   private pictureState(v: SceneMediaView): ScenePicture {
+    if (this.verbatim()) return 'line';
     if (v.state === 'none') return 'missing';
     if (v.state !== 'asset') return 'problem';
     return v.auto ? 'picked' : 'chosen';
@@ -636,9 +802,12 @@ export class StoryPlanEditorComponent implements OnInit, OnDestroy {
     this.justSaved.set(false);
     this.requestSub?.unsubscribe();
     const ops = opsToSend(rec, this.work());
-    const request = ops.length
-      ? this.service.save(rec.planId, rec.revision, this.edits(), ops)
-      : this.service.save(rec.planId, rec.revision, this.edits());
+    const background = this.backgroundEdit();
+    const request = background
+      ? this.service.save(rec.planId, rec.revision, this.edits(), ops, background)
+      : ops.length
+        ? this.service.save(rec.planId, rec.revision, this.edits(), ops)
+        : this.service.save(rec.planId, rec.revision, this.edits());
     this.requestSub = request.subscribe({
       next: (updated) => {
         this.adopt(updated);
@@ -672,6 +841,7 @@ export class StoryPlanEditorComponent implements OnInit, OnDestroy {
     this.voicePreview.stop();
     this.record.set(rec);
     this.work.set(startWorking(rec));
+    this.backgroundPending.set(null);
     this.structureProblem.set('');
     this.structureAnnouncement.set('');
     this.saving.set(false);

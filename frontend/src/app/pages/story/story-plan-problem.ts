@@ -6,6 +6,7 @@ export type ProblemContext = 'create' | 'load' | 'save' | 'search';
 
 export type ProblemKind =
   | 'invalid' // 400: the input is not acceptable; the API says why
+  | 'refused' // 422 CONTENT_REFUSED: the content check said no (#332)
   | 'rate_limited' // 429
   | 'disabled' // 503 UNAVAILABLE: the feature is not switched on
   | 'unavailable' // 503 PLAN_UNAVAILABLE: busy right now
@@ -83,6 +84,8 @@ function kindOf(err: HttpErrorResponse): ProblemKind {
       return 'timeout';
     case 409:
       return code === 'NOT_READY' ? 'not_ready' : 'stale';
+    case 422:
+      return code === 'CONTENT_REFUSED' ? 'refused' : 'failed';
     case 429:
       return 'rate_limited';
     case 503:
@@ -130,6 +133,15 @@ export function describeProblem(error: unknown, context: ProblemContext): StoryP
       }[context];
       return problem('invalid', title, serverMessage(error) || 'Check what you entered and try again.', false);
     }
+
+    case 'refused':
+      // The API's sentence names the kind of content, never the text itself.
+      return problem(
+        'refused',
+        "This text can't be made into a video",
+        serverMessage(error) || 'It seems to break the content rules. Edit it and try again.',
+        false,
+      );
 
     case 'rate_limited': {
       const after = wait === undefined ? 'in a little while' : `in ${formatWait(wait)}`;

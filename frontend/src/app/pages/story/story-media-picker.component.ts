@@ -106,9 +106,14 @@ type Phase = 'idle' | 'loading' | 'ready' | 'failed';
         <header class="head">
           <div class="top">
             <div style="min-width: 0">
-              <h2 id="picker-title">Choose a {{ mediaType() === 'video' ? 'clip' : 'photo' }} for scene {{ sceneNumber() }}</h2>
+              <h2 id="picker-title">
+                Choose a {{ mediaType() === 'video' ? 'clip' : 'photo' }}
+                {{ sceneNumber() === 0 ? 'for the background' : 'for scene ' + sceneNumber() }}
+              </h2>
               @if (scene(); as s) {
-                <p class="sub">Suggested: {{ s.description }}</p>
+                @if (s.description) {
+                  <p class="sub">Suggested: {{ s.description }}</p>
+                }
               }
             </div>
             <button type="button" (click)="close()" aria-label="Close" class="ui-btn ui-btn--secondary x">
@@ -307,7 +312,11 @@ export class StoryMediaPickerComponent implements OnDestroy {
   /** What the last failed request was, so "Search again" repeats that one. */
   private lastAction: 'search' | 'more' = 'search';
 
-  /** Opens the picker for a scene and searches with the scene's keywords. */
+  /**
+   * Opens the picker for a scene and searches with the scene's keywords. A
+   * sceneNumber of 0 picks the one background of a post, a dialogue or a chat
+   * (#332); pass its search words as the scene's keywords.
+   */
   open(scene: PlanScene, sceneNumber: number, current: MediaRef | null): void {
     this.scene.set(scene);
     this.sceneNumber.set(sceneNumber);

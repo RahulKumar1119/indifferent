@@ -17,7 +17,9 @@ import { Subscription } from 'rxjs';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
 import { ROBOTS_NOINDEX, setPageSeo, setRobots } from '../../shared/seo';
 import { StoryPlanProblem, describeProblem } from './story-plan-problem';
-import { DEFAULT_STORY_PLAN_LIMITS, StoryPlanLimits, charCount } from './story-plan.models';
+import { DEFAULT_STORY_PLAN_LIMITS, StoryFormat, StoryPlanLimits, charCount } from './story-plan.models';
+import { FORMAT_OPTIONS, formatOption, hasSpeakers, isVerbatim, parseConversation } from './story-formats';
+import { StoryFormatPreviewComponent } from './story-format-preview.component';
 import { StoryPlanService } from './story-plan.service';
 import { StoryProblemComponent } from './story-problem.component';
 
@@ -30,10 +32,26 @@ import { StoryProblemComponent } from './story-problem.component';
   selector: 'app-story-plan-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, LucideDynamicIcon, NavbarComponent, StoryProblemComponent],
+  imports: [DecimalPipe, LucideDynamicIcon, NavbarComponent, StoryProblemComponent, StoryFormatPreviewComponent],
   styles: [`
     :host { display: block; }
     .narrow { width: min(48rem, 100%); }
+    .narrow.with-preview { width: min(68rem, 100%); }
+    .layout { display: grid; gap: var(--space-lg); grid-template-columns: minmax(0, 1fr); align-items: start; }
+    @media (min-width: 64rem) { .with-preview .layout { grid-template-columns: minmax(0, 1fr) 270px; } }
+    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+    legend { padding: 0; font-weight: 600; }
+    .formats { margin-top: var(--space-xs); display: grid; gap: var(--space-xs); grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+    .fmt { display: flex; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--app-card); cursor: pointer; transition: border-color var(--dur-short) var(--ease-out); }
+    .fmt:hover { border-color: var(--color-ink-2); }
+    .fmt:has(input:checked) { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+    .fmt:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+    .fmt input { margin: 3px 0 0; width: 1.125rem; height: 1.125rem; flex: none; accent-color: var(--color-accent); }
+    .fmt input:focus-visible { outline: none; }
+    .fmt-name { display: block; font-weight: 600; }
+    .fmt-blurb { display: block; margin-top: var(--space-3xs); font-size: var(--type-sm); color: var(--color-ink-2); }
+    .title-field { margin-top: var(--space-xs); }
+    @media (prefers-reduced-motion: reduce) { .fmt { transition: none; } }
     form { display: flex; flex-direction: column; gap: var(--space-md); }
     label { display: block; font-weight: 600; }
     .hint { margin: var(--space-3xs) 0 0; font-size: var(--type-sm); color: var(--color-ink-2); }
@@ -49,25 +67,70 @@ import { StoryProblemComponent } from './story-problem.component';
   template: `
     <div class="ui-app">
       <app-navbar></app-navbar>
-      <main id="main" class="ui-app-main narrow hm">
+      <main id="main" class="ui-app-main narrow hm" [class.with-preview]="verbatim()">
         <div>
           <h1 class="ui-h1">Turn a story into a video plan</h1>
-          <p class="ui-lead">
-            Paste a story. It is split into {{ limits().minScenes }} to {{ limits().maxScenes }} scenes, up to
-            {{ limits().maxTotalSeconds }} seconds in all, with narration for each. Then you choose a picture for every scene.
+          <p class="ui-lead" data-testid="lead">
+            @if (verbatim()) {
+              Your words are read as you wrote them, up to {{ limits().maxLines }} {{ verbatimUnit() }} and
+              {{ limits().maxTotalSeconds }} seconds in all, over one background you choose.
+            } @else {
+              Paste a story. It is split into {{ limits().minScenes }} to {{ limits().maxScenes }} scenes, up to
+              {{ limits().maxTotalSeconds }} seconds in all, with narration for each. Then you choose a picture for every scene.
+            }
           </p>
         </div>
 
         @if (!limits().enabled) {
           <app-story-problem [problem]="offProblem" />
         } @else {
+          <div class="layout">
           <form class="ui-card" (submit)="onSubmit($event)" novalidate>
+            @if (offered().length > 1) {
+              <fieldset data-testid="formats">
+                <legend>Kind of video</legend>
+                <div class="formats">
+                  @for (f of offered(); track f.value) {
+                    <label class="fmt">
+                      <input type="radio" name="format" [value]="f.value" [checked]="format() === f.value" [disabled]="planning()" (change)="setFormat(f.value)" />
+                      <span>
+                        <span class="fmt-name">{{ f.label }}</span>
+                        <span class="fmt-blurb">{{ f.blurb }}</span>
+                      </span>
+                    </label>
+                  }
+                </div>
+              </fieldset>
+            }
+
+            @if (format() === 'reddit') {
+              <div>
+                <label for="post-title">Title</label>
+                <input
+                  #titleField
+                  id="post-title"
+                  type="text"
+                  class="ui-field title-field"
+                  maxlength="300"
+                  [value]="title()"
+                  (input)="onTitle($event)"
+                  [readOnly]="planning()"
+                  [attr.aria-invalid]="titleError() ? 'true' : null"
+                  [attr.aria-describedby]="titleError() ? 'title-error' : null"
+                  placeholder="My neighbour keeps leaving notes on my car"
+                />
+                @if (titleError()) {
+                  <p id="title-error" role="alert" class="err" style="margin-top: var(--space-xs)">
+                    <svg lucideIcon="triangle-alert" [size]="16" aria-hidden="true" style="flex: none; margin-top: 2px"></svg>
+                    {{ titleError() }}
+                  </p>
+                }
+              </div>
+            }
+
             <div>
-              <label for="story">Your story</label>
-              <p id="story-hint" class="hint">
-                Write in English or Hindi. The narration stays in your language. The words used to search for pictures are
-                made in English.
-              </p>
+              <label for="story">{{ option().textLabel }}</label>
+              <p id="story-hint" class="hint">{{ option().textHint }}</p>
               <textarea
                 #field
                 id="story"
@@ -77,6 +140,7 @@ import { StoryProblemComponent } from './story-problem.component';
                 [readOnly]="planning()"
                 [attr.aria-describedby]="describedBy()"
                 [attr.aria-invalid]="fieldError() ? 'true' : null"
+                [attr.placeholder]="option().placeholder || null"
                 class="ui-field"
               ></textarea>
               <div class="under">
@@ -116,10 +180,24 @@ import { StoryProblemComponent } from './story-problem.component';
             }
 
             <p class="fine">
-              Your story is sent to an AI model to plan the scenes. We keep the plan, not the story. You can make
-              {{ limits().perHour }} plans an hour.
+              @if (verbatim()) {
+                Your text is sent to an AI model that checks it against the content rules and suggests a background. The plan
+                keeps your words, because they are what the video says. You can make {{ limits().perHour }} plans an hour.
+              } @else {
+                Your story is sent to an AI model to plan the scenes. We keep the plan, not the story. You can make
+                {{ limits().perHour }} plans an hour.
+              }
             </p>
           </form>
+          @if (verbatim()) {
+            <app-story-format-preview
+              [format]="format()"
+              [title]="title().trim()"
+              [speakers]="conversation().speakers"
+              [lines]="conversation().lines"
+            />
+          }
+          </div>
         }
       </main>
     </div>
@@ -130,12 +208,30 @@ export class StoryPlanPageComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>('field');
+  private readonly titleField = viewChild<ElementRef<HTMLInputElement>>('titleField');
 
   protected readonly limits = signal<StoryPlanLimits>(DEFAULT_STORY_PLAN_LIMITS);
   protected readonly story = signal('');
   protected readonly planning = signal(false);
   protected readonly problem = signal<StoryPlanProblem | null>(null);
   protected readonly fieldError = signal('');
+  protected readonly titleError = signal('');
+  protected readonly format = signal<StoryFormat>('story');
+  protected readonly title = signal('');
+
+  /** The formats the API offers now, in the page's order. */
+  protected readonly offered = computed(() => {
+    const on = this.limits().formats ?? ['story'];
+    return FORMAT_OPTIONS.filter((f) => on.includes(f.value));
+  });
+  protected readonly option = computed(() => formatOption(this.format()));
+  protected readonly verbatim = computed(() => isVerbatim(this.format()));
+  protected readonly verbatimUnit = computed(() => (this.format() === 'chat' ? 'messages' : this.format() === 'reddit' ? 'parts' : 'lines'));
+  /** The dialogue or chat as the preview reads it. A post's body is one line. */
+  protected readonly conversation = computed(() => {
+    if (hasSpeakers(this.format())) return parseConversation(this.story());
+    return { speakers: [] as string[], lines: [] };
+  });
 
   protected readonly chars = computed(() => charCount(this.story().trim()));
   protected readonly shortBy = computed(() => this.limits().minStoryChars - this.chars());
@@ -177,6 +273,18 @@ export class StoryPlanPageComponent implements OnInit, OnDestroy {
     this.subs.forEach((s) => s.unsubscribe());
   }
 
+  protected setFormat(format: StoryFormat): void {
+    this.format.set(format);
+    this.fieldError.set('');
+    this.titleError.set('');
+    this.problem.set(null);
+  }
+
+  protected onTitle(event: Event): void {
+    this.title.set((event.target as HTMLInputElement).value);
+    if (this.titleError()) this.titleError.set('');
+  }
+
   protected onInput(event: Event): void {
     this.story.set((event.target as HTMLTextAreaElement).value);
     if (this.fieldError()) this.fieldError.set('');
@@ -199,11 +307,24 @@ export class StoryPlanPageComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const format = this.format();
+    if (format === 'reddit' && !this.title().trim()) {
+      this.titleError.set('Add a title for the post.');
+      this.titleField()?.nativeElement.focus();
+      return;
+    }
+    if (hasSpeakers(format) && this.conversation().speakers.length < 2) {
+      this.fieldError.set('Write each line as "Name: words", with two different names.');
+      this.field()?.nativeElement.focus();
+      return;
+    }
+
     this.fieldError.set('');
+    this.titleError.set('');
     this.problem.set(null);
     this.planning.set(true);
     this.subs.push(
-      this.service.create(this.story().trim()).subscribe({
+      this.service.create(this.story().trim(), format, this.title().trim()).subscribe({
         next: (rec) => {
           this.planning.set(false);
           void this.router.navigate(['/story', rec.planId]);

@@ -71,6 +71,8 @@ export interface CreateStoryVideoRequest {
   /** The revision the user was looking at. A different one is refused. */
   revision: number;
   voice?: string;
+  /** A dialogue's or a chat's two voices, in speaker order (#332). */
+  voices?: string[];
   caption?: CaptionStyle;
 }
 

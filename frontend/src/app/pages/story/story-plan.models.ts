@@ -32,12 +32,35 @@ export interface PlanScene {
    * server clears it once the user swaps or removes that picture.
    */
   mediaSource?: 'auto';
+  /** Who says the line in a dialogue or a chat: 1 or 2. Absent for narration. */
+  speaker?: number;
+}
+
+/**
+ * How a plan becomes a video (#332). A story's scenes each have a picture; the
+ * other three read the person's own words over one background.
+ */
+export type StoryFormat = 'story' | 'reddit' | 'dialogue' | 'chat';
+
+export interface StorySpeaker {
+  name: string;
 }
 
 export interface StoryPlan {
+  /** Absent on a story, and on plans made before #332. */
+  format?: StoryFormat;
   /** ISO 639-1 code of the story's language, e.g. "hi", "en". */
   language: string;
   hook: string;
+  /** A post's title, which is also its first part. */
+  title?: string;
+  /** A dialogue's or a chat's two speakers, in the order they first speak. */
+  speakers?: StorySpeaker[];
+  /** The one background behind every line of a post, a dialogue or a chat. */
+  background?: MediaRef;
+  /** English search words for the background, and what to look for first. */
+  backgroundKeywords?: string[];
+  backgroundType?: MediaType;
   scenes: PlanScene[];
   totalSeconds: number;
   warnings?: string[];
@@ -98,6 +121,8 @@ export interface StoryPlanRecord {
   updatedAt: string;
   /** Index i is scene i; null for a scene with no pick. */
   media?: (StockAssetItem | null)[];
+  /** The background as it is now, for a post, a dialogue or a chat that has one. */
+  backgroundMedia?: StockAssetItem;
   mediaAttributions?: StockAttribution[];
 }
 
@@ -151,6 +176,10 @@ export interface StoryPlanLimits {
   voicePreview?: boolean;
   /** New voice takes a person can make in a day. */
   voicePreviewsPerDay?: number;
+  /** The formats a plan can be made in now, "story" first. Absent on an older API. */
+  formats?: StoryFormat[];
+  /** Most lines of a dialogue or a chat, or parts of a post. */
+  maxLines?: number;
 }
 
 /**
@@ -166,6 +195,8 @@ export const DEFAULT_STORY_PLAN_LIMITS: StoryPlanLimits = {
   maxTotalSeconds: 90,
   perHour: 20,
   voicePreview: false,
+  formats: ['story'],
+  maxLines: 40,
 };
 
 /** POST /story-plans/{id}/voice-preview: one scene's narration, ready to play. */

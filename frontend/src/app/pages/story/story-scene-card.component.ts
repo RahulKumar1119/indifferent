@@ -58,12 +58,14 @@ export interface SceneTools {
     .tools-row { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
     .tools-hint { margin: var(--space-2xs) 0 0; font-size: var(--type-xs); color: var(--color-muted); }
     .kw { margin: var(--space-sm) 0 0; font-size: var(--type-sm); color: var(--color-ink-2); }
+    @media (min-width: 48rem) { .grid.one { grid-template-columns: minmax(0, 1fr); } }
+    .who { font-weight: 400; color: var(--color-ink-2); }
     .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `],
   template: `
     <article class="ui-card" [id]="'scene-' + (index() + 1)" [attr.aria-labelledby]="titleId()">
       <header>
-        <h3 [id]="titleId()" tabindex="-1">Scene {{ index() + 1 }}</h3>
+        <h3 [id]="titleId()" tabindex="-1">{{ unit() }} {{ index() + 1 }}@if (speaker()) {<span class="who" data-testid="speaker">, {{ speaker() }}</span>}</h3>
         <p class="meta">
           @if (lengthPending()) {
             <span data-testid="length-pending">Length is set when saved</span>
@@ -76,7 +78,8 @@ export interface SceneTools {
         </p>
       </header>
 
-      <div class="grid">
+      <div class="grid" [class.one]="lineOnly()">
+        @if (!lineOnly()) {
         <figure>
           <div class="frame">
             @switch (media().state) {
@@ -166,9 +169,10 @@ export interface SceneTools {
             }
           </div>
         </figure>
+        }
 
         <div style="min-width: 0">
-          <label [for]="textareaId()">Narration</label>
+          <label [for]="textareaId()">{{ lineOnly() ? 'Words' : 'Narration' }}</label>
           <textarea
             #ta
             [id]="textareaId()"
@@ -203,10 +207,10 @@ export interface SceneTools {
                   }
                   @default {
                     <svg lucideIcon="volume-2" [size]="16" aria-hidden="true"></svg>
-                    Hear this scene
+                    Hear this {{ unit().toLowerCase() }}
                   }
                 }
-                <span class="sr"> for scene {{ index() + 1 }}</span>
+                <span class="sr"> for {{ unit().toLowerCase() }} {{ index() + 1 }}</span>
               </button>
               @if (voiceNote()) {
                 <p class="voice-note" data-testid="voice-note">{{ voiceNote() }}</p>
@@ -243,7 +247,9 @@ export interface SceneTools {
               <p [id]="splitHintId()" class="tools-hint">Click in the narration where this scene should end, then split. The new scene keeps the same picture.</p>
             </div>
           }
-          <p class="kw">Search words: {{ scene().keywords.join(', ') }}</p>
+          @if (!lineOnly()) {
+            <p class="kw">Search words: {{ scene().keywords.join(', ') }}</p>
+          }
         </div>
       </div>
     </article>
@@ -272,6 +278,15 @@ export class StorySceneCardComponent {
   readonly tools = input<SceneTools | null>(null);
   /** The length is not known until the scene is saved, because a split or merge changed its words. */
   readonly lengthPending = input<boolean>(false);
+  /**
+   * A line of a post, a dialogue or a chat (#332): it has words but no picture
+   * of its own (one background plays behind every line), so the picture and its
+   * buttons are not shown. unit names it ("Line", "Message", "Part"), and
+   * speaker is who says it, if anyone.
+   */
+  readonly lineOnly = input<boolean>(false);
+  readonly unit = input<string>('Scene');
+  readonly speaker = input<string>('');
   readonly narrationChange = output<string>();
   /** Move one place up (-1) or down (1). */
   readonly move = output<-1 | 1>();
