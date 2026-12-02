@@ -63,6 +63,40 @@ func TestSESMailerBuildsRequest(t *testing.T) {
 	}
 }
 
+func TestSESMailerSendsHeadersAndTags(t *testing.T) {
+	ses := &fakeSES{out: &sesv2.SendEmailOutput{MessageId: aws.String("ses-1")}}
+	m := &SESMailer{Client: ses, From: "a@indifferent.fun"}
+	_, err := m.Send(context.Background(), Message{
+		To: "p@example.com", Subject: "S", Text: "t", HTML: "h",
+		Headers: []Header{
+			{Name: "List-Unsubscribe", Value: "<https://indifferent.fun/u?t=x>"},
+			{Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click"},
+		},
+		Tags: map[string]string{"step": "day-1", "campaign": "welcome"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := ses.got.Content.Simple.Headers
+	if len(h) != 2 || aws.ToString(h[0].Name) != "List-Unsubscribe" || aws.ToString(h[1].Value) != "List-Unsubscribe=One-Click" {
+		t.Errorf("headers = %+v", h)
+	}
+	tags := ses.got.EmailTags
+	if len(tags) != 2 || aws.ToString(tags[0].Name) != "campaign" || aws.ToString(tags[0].Value) != "welcome" || aws.ToString(tags[1].Name) != "step" {
+		t.Errorf("tags = %+v, want campaign then step", tags)
+	}
+}
+
+func TestSESMailerAddsNoHeadersOrTagsByDefault(t *testing.T) {
+	ses := &fakeSES{out: &sesv2.SendEmailOutput{}}
+	if _, err := (&SESMailer{Client: ses, From: "a@indifferent.fun"}).Send(context.Background(), Message{To: "p@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ses.got.Content.Simple.Headers) != 0 || len(ses.got.EmailTags) != 0 {
+		t.Errorf("headers %v tags %v, want none", ses.got.Content.Simple.Headers, ses.got.EmailTags)
+	}
+}
+
 func TestClassifySESError(t *testing.T) {
 	respErr := func(code int) error {
 		return &smithyhttp.ResponseError{
