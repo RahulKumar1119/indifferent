@@ -95,7 +95,7 @@ func NarrateScenes(ctx context.Context, d Deps, job *Job, progress Progress) err
 // Anything wrong with the stored take (missing, unreadable, empty) falls back to
 // making the voice again: a preview is only ever a shortcut.
 func previewTake(ctx context.Context, d Deps, job *Job, n int, text string) ([]byte, bool) {
-	key := PreviewKey(job.UserID, text, job.Voice)
+	key := PreviewKey(job.UserID, text, job.VoiceOf(n))
 	have, err := d.Files.HeadObject(ctx, d.Bucket, key)
 	if err != nil || !have {
 		return nil, false
@@ -125,7 +125,7 @@ func narrateOne(ctx context.Context, d Deps, job *Job, n int) (*Voice, error) {
 	audio, fromPreview := previewTake(ctx, d, job, n, text)
 	var err error
 	if !fromPreview {
-		audio, err = d.Narrator.SynthesizeText(ctx, text, job.Voice)
+		audio, err = d.Narrator.SynthesizeText(ctx, text, job.VoiceOf(n))
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -155,7 +155,7 @@ func narrateOne(ctx context.Context, d Deps, job *Job, n int) (*Voice, error) {
 	}
 	v := &Voice{AudioKey: audioKey, Seconds: info.Duration}
 
-	marks, err := d.Narrator.SynthesizeMarks(ctx, text, job.Voice)
+	marks, err := d.Narrator.SynthesizeMarks(ctx, text, job.VoiceOf(n))
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

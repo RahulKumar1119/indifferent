@@ -114,6 +114,9 @@ type CreateStoryVideoRequest struct {
 	Revision int    `json:"revision"`
 	// Voice is optional. Empty means the default voice for the plan's language.
 	Voice string `json:"voice,omitempty"`
+	// Voices are the two speakers' voices of a dialogue or a chat (#332), in
+	// speaker order. Empty means the language's first two voices.
+	Voices []string `json:"voices,omitempty"`
 	// Caption is optional. The zero value means the default look.
 	Caption models.CaptionStyle `json:"caption,omitempty"`
 }
@@ -509,7 +512,17 @@ func (h *APIHandler) createStoryVideo(ctx context.Context, req events.APIGateway
 	if err != nil {
 		return errorResponse(http.StatusInternalServerError, "INTERNAL_ERROR", "Could not start the video. Please try again."), nil
 	}
-	job, err := storyjob.NewFromPlan(claims.UserID, jobID, rec.PlanID, rec.Revision, *rec.Plan, body.Voice, body.Caption, now)
+	var job storyjob.Job
+	if storyplan.Verbatim(rec.Plan.Format) {
+		// The renderer draws these formats in #332's second part. Until it
+		// does, a plan in one of them can be made and edited but not rendered.
+		if !storyFormatsRenderable {
+			return errorResponse(http.StatusConflict, "FORMAT_NOT_READY", "Videos in this format cannot be made yet. Your plan is saved."), nil
+		}
+		job, err = storyjob.NewFormatJob(claims.UserID, jobID, rec.PlanID, rec.Revision, *rec.Plan, body.Voice, body.Voices, body.Caption, now)
+	} else {
+		job, err = storyjob.NewFromPlan(claims.UserID, jobID, rec.PlanID, rec.Revision, *rec.Plan, body.Voice, body.Caption, now)
+	}
 	if err != nil {
 		return storyVideoPlanProblem(err), nil
 	}
@@ -592,14 +605,23 @@ func storyVideoRetryAfter(oldest storyVideoBrief, now time.Time) time.Duration {
 	return time.Minute
 }
 
+// storyFormatsRenderable says whether the renderer can draw the verbatim
+// formats (#332): the post card, the speakers' captions and the chat bubbles.
+// It is false until that part ships, so such a plan is never rendered as if
+// it were a story.
+const storyFormatsRenderable = false
+
 // storyVideoPlanProblem maps a refusal of storyjob.NewFromPlan to a response. The
 // messages come from our own code and say what to change.
 func storyVideoPlanProblem(err error) events.APIGatewayProxyResponse {
 	var missing *storyjob.MissingPicturesError
+	var noBackground *storyjob.MissingBackgroundError
 	var lang *storyjob.UnsupportedLanguageError
 	switch {
 	case errors.As(err, &missing):
 		return errorResponse(http.StatusBadRequest, "MISSING_PICTURES", missing.UserMessage())
+	case errors.As(err, &noBackground):
+		return errorResponse(http.StatusBadRequest, "MISSING_BACKGROUND", noBackground.UserMessage())
 	case errors.As(err, &lang):
 		return errorResponse(http.StatusBadRequest, "UNSUPPORTED_LANGUAGE", lang.UserMessage())
 	}

@@ -95,6 +95,9 @@ type APIHandler struct {
 	// them (they answer 503 and /story-plans/limits reports enabled=false), so
 	// the API can be deployed before the feature is switched on.
 	StoryPlanner StoryPlanner
+	// StoryFormats makes plans in the verbatim formats (#332): a post, a
+	// dialogue or a chat. Nil switches those formats off; stories still work.
+	StoryFormats StoryFormatPlanner
 	// CopyWriter writes titles, descriptions and chapters (#331). Nil switches
 	// the routes off: they answer 503 and nothing calls the model.
 	CopyWriter CopyWriter
