@@ -39,8 +39,11 @@ with `NewFormatJob` instead of `NewFromPlan`. The job keeps the plan's `Format`
 and a post's `Title`. Every scene plays the plan's one background, and
 `CopyMedia` copies a picture that several scenes share only once. A dialogue or
 a chat has two `Voices`, one per speaker, and each scene's `Speaker` decides
-which one narrates it (`Job.VoiceOf`). The renderer does not draw these formats
-yet, so the API refuses to start such a job.
+which one narrates it (`Job.VoiceOf`). `VideoRenderer` renders them with
+`storyvideo.BuildFormatArgs`: the background plays once for the whole video,
+the overlay (`storyvideo.BuildOverlay`) draws the post card, the speakers' names
+or the chat, and a chat gets sound cues (`storyvideo.ChatCues`) instead of
+captions. A post's title is on its card, so it is not captioned.
 
 ## Where files go
 

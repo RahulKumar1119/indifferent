@@ -65,11 +65,13 @@ type Job struct {
 	// Format is the plan's format (storyplan.Formats); empty is a story. Title is
 	// a post's title. Voices are the voices of a dialogue's or a chat's two
 	// speakers, in speaker order; Voice is then the first of them.
-	Format  string              `json:"format,omitempty"`
-	Title   string              `json:"title,omitempty"`
-	Voices  []string            `json:"voices,omitempty"`
-	Caption models.CaptionStyle `json:"caption,omitempty"`
-	Scenes  []Scene             `json:"scenes"`
+	Format string   `json:"format,omitempty"`
+	Title  string   `json:"title,omitempty"`
+	Voices []string `json:"voices,omitempty"`
+	// Speakers are the two speakers\' names, shown on screen, in speaker order.
+	Speakers []string            `json:"speakers,omitempty"`
+	Caption  models.CaptionStyle `json:"caption,omitempty"`
+	Scenes   []Scene             `json:"scenes"`
 	// TotalSeconds is the video's length, known once every scene is narrated.
 	TotalSeconds float64 `json:"totalSeconds,omitempty"`
 	// OutputKey is the finished MP4 in the assets bucket.
@@ -336,6 +338,9 @@ func NewFormatJob(userID, jobID, planID string, revision int, plan storyplan.Pla
 	if storyplan.Conversational(plan.Format) {
 		if len(plan.Speakers) != storyplan.Speakers {
 			return Job{}, fmt.Errorf("the plan has %d speakers, not %d", len(plan.Speakers), storyplan.Speakers)
+		}
+		for _, sp := range plan.Speakers {
+			job.Speakers = append(job.Speakers, sp.Name)
 		}
 		if len(voices) == 0 {
 			allowed := Voices(plan.Language)
