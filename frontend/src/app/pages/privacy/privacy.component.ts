@@ -127,6 +127,7 @@ export class PrivacyComponent implements OnInit {
         'Post copy: when you ask for it, the title, captions and hashtags written for a clip or a Story video, and any changes you save to them, are kept with that clip or video.',
         'For Story videos: the plan made from your story (a hook, narration lines, scene descriptions, search words, and the picture you chose for each scene), and each video’s voice, caption style, status and timestamps. The story itself is not kept: see section 03.',
         'Your notification preferences from Settings.',
+        'Your choice about product emails: whether you asked for them, when, and where (the sign-up form or Settings), and when you turned them off. For each product email we keep when it was planned and sent and whether it was delivered.',
         'Usage and technical data from Google Analytics and Amazon CloudWatch RUM: pages visited, errors and performance. Section 07 describes them.',
       ],
     },
@@ -183,7 +184,9 @@ export class PrivacyComponent implements OnInit {
       title: 'Email',
       body: [
         'We send an email through Amazon SES when a quiz video, a Shorts job or a story video finishes or fails. You can turn these off in Settings.',
-        'We send no marketing email, and the site has no newsletter.',
+        'Product emails are optional and off unless you ask for them, with the unticked box when you sign up or the switch in Settings. If you ask, we send a welcome email and four short emails with tips over the next two weeks, then occasional news about new features and offers.',
+        'Every product email has an unsubscribe link that works without signing in, and your mail app may show its own unsubscribe button. You can also turn them off in Settings. Unsubscribing also cancels the emails already planned, and does not change the emails about your own videos.',
+        'Product emails go through Amazon SES, like the others; no mailing list service gets your address. They carry no tracking pixels and no tracked links: we learn whether an email was delivered, bounced or marked as spam, not whether you opened it or clicked. The record of each one is kept for about 400 days. The site has no newsletter sign-up form.',
       ],
     },
     {
@@ -213,6 +216,7 @@ export class PrivacyComponent implements OnInit {
         'Delete any project, Short or story video whenever you like. A story plan can be removed on request.',
         'Download your finished videos and clips at any time.',
         'Turn off completion emails in Settings, and sign out to remove the sign-in cookie and marker from your browser.',
+        'Turn product emails on or off in Settings, or stop them with the unsubscribe link in any of them.',
         'To get a copy of your data, correct it, or have your account deleted, email support@indifferent.fun from the address on the account. These requests are handled by hand, because the app has no delete-account button yet.',
       ],
     },

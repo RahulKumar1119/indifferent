@@ -19,7 +19,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/rahul/indifferent/backend/internal/api"
 	"github.com/rahul/indifferent/backend/internal/auth"
+	"github.com/rahul/indifferent/backend/internal/campaign"
+	"github.com/rahul/indifferent/backend/internal/campaign/welcome"
 	appconfig "github.com/rahul/indifferent/backend/internal/config"
+	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/narrator"
 	"github.com/rahul/indifferent/backend/internal/notifier"
 	"github.com/rahul/indifferent/backend/internal/shorts/rank"
@@ -97,6 +100,18 @@ func main() {
 		log.Printf("signup alerts on")
 	}
 
+	// Promotional email (#370). With MARKETING_TABLE set, an unsubscribe also
+	// cancels what was scheduled, and a new account that opted in gets the
+	// welcome sequence: at sign-up for Google, once the address is confirmed for
+	// email and password. The worker decides whether anything is sent.
+	var campaigns *campaign.Store
+	var welcomeEmails auth.WelcomeScheduler
+	campaignMetrics := campaign.NewMetrics(os.Stdout, welcome.Campaign)
+	if t := os.Getenv("MARKETING_TABLE"); t != "" {
+		campaigns = &campaign.Store{DB: dbClient, Table: t}
+		welcomeEmails = welcome.Scheduler{Store: campaigns, Metrics: campaignMetrics}
+	}
+
 	// Initialize auth services
 	authConfig := auth.GoogleAuthConfig{
 		ClientID:     googleClientID,
@@ -106,6 +121,7 @@ func main() {
 		UsersTable:   usersTable,
 		SessionTable: sessionTable,
 		Signups:      signups,
+		Welcome:      welcomeEmails,
 	}
 	authService := auth.NewGoogleAuthService(authConfig, dbClient, &http.Client{
 		Timeout: 10 * time.Second,
@@ -218,6 +234,7 @@ func main() {
 			UsersTable: usersTable,
 			TokenTable: sessionTable,
 			BaseURL:    envOr("APP_BASE_URL", "https://indifferent.fun"),
+			Welcome:    welcomeEmails,
 			Mailer: notifier.VerifyMailer{Mailer: &notifier.SESMailer{
 				Client:    sesv2.NewFromConfig(awsCfg),
 				From:      envOr("FROM_ADDRESS", "Indifferent <notifications@indifferent.fun>"),
@@ -255,8 +272,21 @@ func main() {
 		voiceSynth = narrator.NewPollyNarrationService(polly.NewFromConfig(awsCfg))
 		previewFiles = s3Client
 	}
+	// UNSUBSCRIBE_SIGNING_KEY checks the signed links in promotional email (the
+	// campaign worker signs them with the same key); unset, POST /unsubscribe
+	// answers 503 and the Settings switch still works.
+	var unsubscribe *marketingprefs.Signer
+	if key := os.Getenv("UNSUBSCRIBE_SIGNING_KEY"); key != "" {
+		if unsubscribe, err = marketingprefs.NewSigner(key); err != nil {
+			log.Fatalf("UNSUBSCRIBE_SIGNING_KEY: %v", err)
+		}
+	}
+
 	// Create API handler
 	handler := &api.APIHandler{
+		Unsubscribe:           unsubscribe,
+		Campaigns:             campaigns,
+		CampaignMetrics:       campaignMetrics,
 		VoiceSynth:            voiceSynth,
 		PreviewFiles:          previewFiles,
 		AuthService:           authService,
