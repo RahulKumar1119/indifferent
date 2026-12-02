@@ -22,11 +22,26 @@ set -euo pipefail
 #                       one run at a time (reserved concurrency 1)
 #   6. EventBridge      indifferent-fun-campaigns-schedule: runs the worker every
 #                       5 minutes. No API Gateway route exists for it.
+#   6b. Complaints      SNS topic indifferent-fun-marketing-feedback, which the
+#                       marketing config set publishes complaints to, and the Lambda
+#                       indifferent-fun-marketing-feedback (./backend/cmd/marketingfeedback)
+#                       that unsubscribes the account that complained and cancels
+#                       what was scheduled for it
 #   7. API Lambda       indifferent-fun-api gets MARKETING_TABLE and the signing
 #                       key, and its role may schedule and cancel messages: a new
 #                       account that opted in gets the welcome sequence, and an
 #                       unsubscribe (link, mail client button or Settings) cancels
-#                       what was scheduled
+#                       what was scheduled. For release announcements it also gets
+#                       GITHUB_WEBHOOK_SECRET, GITHUB_REPOSITORY and ADMIN_USER_IDS
+#
+# Release announcements: POST https://api.indifferent.fun/webhooks/github turns a
+# published GitHub release into a draft. The script makes the webhook secret
+# (/indifferent-fun/campaigns/GITHUB_WEBHOOK_SECRET) but does NOT add the webhook
+# to the repository: that is a change to the GitHub repository, done by hand once
+# (the steps are printed at the end). Admins, who edit, approve and send drafts at
+# /admin/announcements, are the user ids given with --admin-user-ids; a re-run
+# keeps the list the API already has. Announcements are only emailed in live mode.
+#
 #
 # Unsubscribe links are signed with one key, kept as the SSM SecureString
 # /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY (made on the first --apply)
@@ -76,6 +91,12 @@ set -euo pipefail
 #   aws iam delete-role-policy --role-name indifferent-fun-lambda-role --policy-name indifferent-fun-api-marketing
 #   Remove MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY from indifferent-fun-api's environment (POST /unsubscribe then answers 503)
 #   aws ssm delete-parameter --name /indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY --region ap-south-1
+#   aws ssm delete-parameter --name /indifferent-fun/campaigns/GITHUB_WEBHOOK_SECRET --region ap-south-1
+#   aws sesv2 delete-configuration-set-event-destination --configuration-set-name indifferent-marketing --event-destination-name complaints --region ap-south-1
+#   aws lambda delete-function --function-name indifferent-fun-marketing-feedback --region ap-south-1
+#   aws sns delete-topic --topic-arn arn:aws:sns:ap-south-1:<account>:indifferent-fun-marketing-feedback --region ap-south-1
+#   (and the role indifferent-fun-marketing-feedback-role, as for the worker's role above)
+#   Remove the webhook in the repository's settings on GitHub.
 #   The table has deletion protection; to delete it on purpose:
 #   aws dynamodb update-table --table-name indifferent-fun-marketing --no-deletion-protection-enabled --region ap-south-1
 #   aws dynamodb delete-table --table-name indifferent-fun-marketing --region ap-south-1
@@ -100,7 +121,15 @@ POLICY_NAME="${PROJECT}-campaigns-permissions"
 RULE="${PROJECT}-campaigns-schedule"
 SCHEDULE="rate(5 minutes)"
 TOPIC_NAME="${PROJECT}-email-alerts"
+FEEDBACK_TOPIC="${PROJECT}-marketing-feedback"
+FEEDBACK_FUNCTION="${PROJECT}-marketing-feedback"
+FEEDBACK_ROLE="${PROJECT}-marketing-feedback-role"
+FEEDBACK_POLICY="${PROJECT}-marketing-feedback-permissions"
+COMPLAINT_DESTINATION="complaints"
 KEY_PARAM="/${PROJECT}/campaigns/UNSUBSCRIBE_SIGNING_KEY"
+WEBHOOK_PARAM="/${PROJECT}/campaigns/GITHUB_WEBHOOK_SECRET"
+GITHUB_REPOSITORY="RahulKumar1119/indifferent"
+WEBHOOK_URL="https://api.${DOMAIN}/webhooks/github"
 API_FUNCTION="${PROJECT}-api"
 API_ROLE="${PROJECT}-lambda-role"
 API_POLICY="${PROJECT}-api-marketing"
@@ -115,6 +144,8 @@ NEW_MODE=""
 NEW_RECIPIENTS=""
 RECIPIENTS_GIVEN=false
 CONFIRM_LIVE=false
+NEW_ADMINS=""
+ADMINS_GIVEN=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=true ;;
@@ -125,6 +156,9 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "--test-recipients needs a comma-separated list" >&2; exit 1; }
       NEW_RECIPIENTS="$2"; RECIPIENTS_GIVEN=true; shift ;;
     --confirm-live) CONFIRM_LIVE=true ;;
+    --admin-user-ids)
+      [ $# -ge 2 ] || { echo "--admin-user-ids needs a comma-separated list of user ids" >&2; exit 1; }
+      NEW_ADMINS="$2"; ADMINS_GIVEN=true; shift ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
   esac
   shift
@@ -149,6 +183,17 @@ if $RECIPIENTS_GIVEN; then
   done
 fi
 
+if $ADMINS_GIVEN; then
+  # User ids: UUIDs for email sign-ups, digits for Google. Nothing else.
+  IFS=',' read -r -a _ids <<< "$NEW_ADMINS"
+  for a in "${_ids[@]}"; do
+    if ! [[ "$a" =~ ^[A-Za-z0-9-]{1,64}$ ]]; then
+      echo "Not a user id in --admin-user-ids: '${a}'" >&2
+      exit 1
+    fi
+  done
+fi
+
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 IDENTITY_ARN="arn:aws:ses:${REGION}:${ACCOUNT_ID}:identity/${DOMAIN}"
 CONFIG_SET_ARN="arn:aws:ses:${REGION}:${ACCOUNT_ID}:configuration-set/${CONFIG_SET}"
@@ -158,9 +203,13 @@ ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${ROLE_NAME}"
 FUNCTION_ARN="arn:aws:lambda:${REGION}:${ACCOUNT_ID}:function:${FUNCTION}"
 RULE_ARN="arn:aws:events:${REGION}:${ACCOUNT_ID}:rule/${RULE}"
 TOPIC_ARN="arn:aws:sns:${REGION}:${ACCOUNT_ID}:${TOPIC_NAME}"
+FEEDBACK_TOPIC_ARN="arn:aws:sns:${REGION}:${ACCOUNT_ID}:${FEEDBACK_TOPIC}"
+FEEDBACK_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/${FEEDBACK_ROLE}"
+FEEDBACK_FUNCTION_ARN="arn:aws:lambda:${REGION}:${ACCOUNT_ID}:function:${FEEDBACK_FUNCTION}"
 
 BACKEND_DIR="$(cd "$(dirname "$0")/../backend" && pwd)"
 TMP="$(mktemp -d)"
+mkdir -p "$TMP/feedback"
 trap 'rm -rf "$TMP"' EXIT
 
 if $APPLY; then
@@ -328,6 +377,9 @@ put_alarm "${PROJECT}-campaigns-failed" "Indifferent/Campaigns" "Failed" Sum "$F
 put_alarm "${PROJECT}-campaigns-errors" "AWS/Lambda" "Errors" Sum "$ERROR_THRESHOLD" \
   "The campaign worker cannot read its queue. Scheduled emails are waiting." \
   "Name=FunctionName,Value=${FUNCTION}"
+put_alarm "${PROJECT}-marketing-feedback-errors" "AWS/Lambda" "Errors" Sum "$ERROR_THRESHOLD" \
+  "Complaints are not unsubscribing accounts. SES still suppresses the addresses; SNS retries the messages." \
+  "Name=FunctionName,Value=${FEEDBACK_FUNCTION}"
 
 # ---------------------------------------------------------------------------
 echo
@@ -355,15 +407,15 @@ cat > "$TMP/permissions.json" <<EOF
       "Resource": "*"
     },
     {
-      "Sid": "ReadProfiles",
+      "Sid": "ReadProfilesAndFindTheAudience",
       "Effect": "Allow",
-      "Action": "dynamodb:GetItem",
+      "Action": ["dynamodb:GetItem", "dynamodb:Scan"],
       "Resource": "${USERS_TABLE_ARN}"
     },
     {
-      "Sid": "WorkTheQueue",
+      "Sid": "WorkTheQueueAndScheduleAnnouncements",
       "Effect": "Allow",
-      "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Query"],
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"],
       "Resource": ["${TABLE_ARN}", "${TABLE_ARN}/index/due-index"]
     }
   ]
@@ -387,34 +439,41 @@ act "put inline policy ${POLICY_NAME} (SES send via ${CONFIG_SET}, suppression l
 
 # ---------------------------------------------------------------------------
 echo
-echo "=== 4b. Unsubscribe signing key ${KEY_PARAM} ==="
-KEY_FILE="$TMP/signing-key"
-KEY_TYPE=$(aws ssm get-parameter --name "$KEY_PARAM" --region "$REGION" --query 'Parameter.Type' --output text 2>/dev/null || echo "missing")
-case "$KEY_TYPE" in
-  SecureString) echo "Exists (SecureString)." ;;
-  missing)
-    put_key() {
-      (umask 077 && openssl rand -hex 32 | tr -d '\n' >"$KEY_FILE")
-      aws ssm put-parameter --name "$KEY_PARAM" --type SecureString \
-        --description "Signs the unsubscribe links in promotional email (#370)" \
-        --value "file://${KEY_FILE}" --region "$REGION" --query 'Version' --output text
-    }
-    act "create a random 32-byte signing key as the SecureString ${KEY_PARAM}" put_key ;;
-  *)
-    echo "ERROR: ${KEY_PARAM} exists as ${KEY_TYPE}, not SecureString. Replace it before running this." >&2
-    exit 1 ;;
-esac
-if $APPLY || [ "$KEY_TYPE" = "SecureString" ]; then
-  aws ssm get-parameter --name "$KEY_PARAM" --with-decryption --region "$REGION" \
-    --query 'Parameter.Value' --output text | (umask 077 && tr -d '\n' >"$KEY_FILE")
-  if ! [[ "$(cat "$KEY_FILE")" =~ ^[0-9a-f]{64,}$ ]]; then
-    echo "ERROR: ${KEY_PARAM} is not a hex key of at least 32 bytes." >&2
-    exit 1
+echo "=== 4b. Secrets: the unsubscribe signing key and the GitHub webhook secret ==="
+# ensure_secret PARAM FILE WHAT: makes PARAM a random 32-byte hex SecureString if
+# it does not exist, and leaves its value in FILE (private). Never printed or
+# passed as an argument. A dry run on a new account uses a placeholder.
+ensure_secret() {
+  local param="$1" file="$2" what="$3" type
+  type=$(aws ssm get-parameter --name "$param" --region "$REGION" --query 'Parameter.Type' --output text 2>/dev/null || echo "missing")
+  case "$type" in
+    SecureString) echo "${param}: exists (SecureString)." ;;
+    missing)
+      put_secret() {
+        (umask 077 && openssl rand -hex 32 | tr -d '\n' >"$file")
+        aws ssm put-parameter --name "$param" --type SecureString --description "$what (#370)" \
+          --value "file://${file}" --region "$REGION" --query 'Version' --output text
+      }
+      act "create a random 32-byte ${what} as the SecureString ${param}" put_secret ;;
+    *)
+      echo "ERROR: ${param} exists as ${type}, not SecureString. Replace it before running this." >&2
+      exit 1 ;;
+  esac
+  if $APPLY || [ "$type" = "SecureString" ]; then
+    aws ssm get-parameter --name "$param" --with-decryption --region "$REGION" \
+      --query 'Parameter.Value' --output text | (umask 077 && tr -d '\n' >"$file")
+    if ! [[ "$(cat "$file")" =~ ^[0-9a-f]{64,}$ ]]; then
+      echo "ERROR: ${param} is not a hex key of at least 32 bytes." >&2
+      exit 1
+    fi
+  else
+    (umask 077 && printf '%064d' 0 >"$file")
   fi
-else
-  # Dry run on a new account: nothing is written, so a placeholder will do.
-  (umask 077 && printf '%064d' 0 >"$KEY_FILE")
-fi
+}
+KEY_FILE="$TMP/signing-key"
+WEBHOOK_FILE="$TMP/webhook-secret"
+ensure_secret "$KEY_PARAM" "$KEY_FILE" "unsubscribe link signing key"
+ensure_secret "$WEBHOOK_PARAM" "$WEBHOOK_FILE" "GitHub webhook secret"
 
 # ---------------------------------------------------------------------------
 echo
@@ -528,19 +587,153 @@ act "point ${RULE} at ${FUNCTION}" \
 
 # ---------------------------------------------------------------------------
 echo
-echo "=== 7. API Lambda ${API_FUNCTION}: unsubscribe links and cancelling ==="
+echo "=== 6b. Complaints: ${FEEDBACK_TOPIC} -> ${FEEDBACK_FUNCTION} ==="
+# The topic. create-topic returns the existing one when it is there.
+if aws sns get-topic-attributes --topic-arn "$FEEDBACK_TOPIC_ARN" --region "$REGION" >/dev/null 2>&1; then
+  echo "Topic exists."
+else
+  act "create SNS topic ${FEEDBACK_TOPIC}" \
+    aws sns create-topic --name "$FEEDBACK_TOPIC" --region "$REGION" --query 'TopicArn' --output text
+fi
+cat > "$TMP/feedback-topic-policy.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Sid": "OnlyOurMarketingConfigSetPublishes",
+    "Effect": "Allow",
+    "Principal": {"Service": "ses.amazonaws.com"},
+    "Action": "sns:Publish",
+    "Resource": "${FEEDBACK_TOPIC_ARN}",
+    "Condition": {
+      "StringEquals": {"AWS:SourceAccount": "${ACCOUNT_ID}"},
+      "ArnLike": {"AWS:SourceArn": "${CONFIG_SET_ARN}"}
+    }
+  }]
+}
+EOF
+act "let only ${CONFIG_SET} publish to ${FEEDBACK_TOPIC}" \
+  aws sns set-topic-attributes --topic-arn "$FEEDBACK_TOPIC_ARN" --attribute-name Policy \
+  --attribute-value "file://${TMP}/feedback-topic-policy.json" --region "$REGION"
+
+# The role: read the email index and profiles, unsubscribe, cancel messages.
+cat > "$TMP/feedback-permissions.json" <<EOF
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "FindAndUnsubscribeTheAccount",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem"],
+      "Resource": "${USERS_TABLE_ARN}"
+    },
+    {
+      "Sid": "CancelWhatWasScheduled",
+      "Effect": "Allow",
+      "Action": ["dynamodb:Query", "dynamodb:UpdateItem"],
+      "Resource": "${TABLE_ARN}"
+    }
+  ]
+}
+EOF
+FEEDBACK_ROLE_CREATED=false
+if aws iam get-role --role-name "$FEEDBACK_ROLE" >/dev/null 2>&1; then
+  echo "Role ${FEEDBACK_ROLE} exists."
+else
+  act "create role ${FEEDBACK_ROLE}" \
+    aws iam create-role --role-name "$FEEDBACK_ROLE" --assume-role-policy-document "file://${TMP}/trust.json" \
+    --description "Unsubscribes accounts that complained about promotional email" --query 'Role.Arn' --output text
+  act "attach AWSLambdaBasicExecutionRole (CloudWatch Logs) to ${FEEDBACK_ROLE}" \
+    aws iam attach-role-policy --role-name "$FEEDBACK_ROLE" \
+    --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+  FEEDBACK_ROLE_CREATED=true
+fi
+act "put inline policy ${FEEDBACK_POLICY} (users: get and update; marketing table: query and update)" \
+  aws iam put-role-policy --role-name "$FEEDBACK_ROLE" --policy-name "$FEEDBACK_POLICY" \
+  --policy-document "file://${TMP}/feedback-permissions.json"
+
+echo "Building ./cmd/marketingfeedback (linux/amd64)..."
+(cd "$BACKEND_DIR" && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o "${TMP}/feedback/bootstrap" ./cmd/marketingfeedback)
+(cd "$TMP/feedback" && zip -q -j feedback.zip bootstrap)
+FEEDBACK_ENV="{\"Variables\":{\"USERS_TABLE\":\"${USERS_TABLE}\",\"MARKETING_TABLE\":\"${TABLE}\",\"FEEDBACK_TOPIC_ARN\":\"${FEEDBACK_TOPIC_ARN}\"}}"
+create_feedback_function() {
+  if $FEEDBACK_ROLE_CREATED; then
+    echo "Waiting for the new role to propagate..."
+    sleep 12
+  fi
+  local attempt
+  for attempt in 1 2 3 4; do
+    if aws lambda create-function --function-name "$FEEDBACK_FUNCTION" --runtime provided.al2023 --handler bootstrap \
+      --architectures x86_64 --role "$FEEDBACK_ROLE_ARN" --zip-file "fileb://${TMP}/feedback/feedback.zip" \
+      --memory-size 128 --timeout 30 --description "Unsubscribes accounts that complained about promotional email" \
+      --environment "$FEEDBACK_ENV" --region "$REGION" --query 'FunctionArn' --output text; then
+      return 0
+    fi
+    echo "create-function failed (attempt ${attempt}); retrying in 10s..."
+    sleep 10
+  done
+  return 1
+}
+update_feedback_function() {
+  aws lambda update-function-code --function-name "$FEEDBACK_FUNCTION" \
+    --zip-file "fileb://${TMP}/feedback/feedback.zip" --region "$REGION" --query 'LastModified' --output text
+  aws lambda wait function-updated --function-name "$FEEDBACK_FUNCTION" --region "$REGION"
+  aws lambda update-function-configuration --function-name "$FEEDBACK_FUNCTION" --role "$FEEDBACK_ROLE_ARN" \
+    --timeout 30 --memory-size 128 --environment "$FEEDBACK_ENV" --region "$REGION" --query 'LastModified' --output text
+  aws lambda wait function-updated --function-name "$FEEDBACK_FUNCTION" --region "$REGION"
+}
+if aws lambda get-function --function-name "$FEEDBACK_FUNCTION" --region "$REGION" >/dev/null 2>&1; then
+  act "update code and configuration of ${FEEDBACK_FUNCTION}" update_feedback_function
+else
+  act "create function ${FEEDBACK_FUNCTION} (provided.al2023, 128 MB, 30 s)" create_feedback_function
+fi
+if aws lambda get-policy --function-name "$FEEDBACK_FUNCTION" --region "$REGION" --query 'Policy' --output text 2>/dev/null \
+  | grep -q "\"${FEEDBACK_TOPIC_ARN}\""; then
+  echo "SNS may already invoke ${FEEDBACK_FUNCTION}."
+else
+  act "let only ${FEEDBACK_TOPIC} invoke ${FEEDBACK_FUNCTION}" \
+    aws lambda add-permission --function-name "$FEEDBACK_FUNCTION" --statement-id "${FEEDBACK_TOPIC}" \
+    --action lambda:InvokeFunction --principal sns.amazonaws.com --source-arn "$FEEDBACK_TOPIC_ARN" \
+    --region "$REGION" --output text --query 'Statement'
+fi
+# subscribe returns the existing subscription for the same endpoint.
+act "subscribe ${FEEDBACK_FUNCTION} to ${FEEDBACK_TOPIC}" \
+  aws sns subscribe --topic-arn "$FEEDBACK_TOPIC_ARN" --protocol lambda \
+  --notification-endpoint "$FEEDBACK_FUNCTION_ARN" --region "$REGION" --query 'SubscriptionArn' --output text
+
+cat > "$TMP/complaints-destination.json" <<EOF
+{
+  "Enabled": true,
+  "MatchingEventTypes": ["COMPLAINT"],
+  "SnsDestination": {"TopicArn": "${FEEDBACK_TOPIC_ARN}"}
+}
+EOF
+HAS_COMPLAINTS=$(aws sesv2 get-configuration-set-event-destinations --configuration-set-name "$CONFIG_SET" --region "$REGION" \
+  --query "EventDestinations[?Name=='${COMPLAINT_DESTINATION}'].Name | [0]" --output text 2>/dev/null || echo "None")
+if [ "$HAS_COMPLAINTS" = "$COMPLAINT_DESTINATION" ]; then
+  act "update event destination ${COMPLAINT_DESTINATION} (complaints to ${FEEDBACK_TOPIC})" \
+    aws sesv2 update-configuration-set-event-destination --configuration-set-name "$CONFIG_SET" \
+    --event-destination-name "$COMPLAINT_DESTINATION" --event-destination "file://${TMP}/complaints-destination.json" --region "$REGION"
+else
+  act "add event destination ${COMPLAINT_DESTINATION} (complaints to ${FEEDBACK_TOPIC})" \
+    aws sesv2 create-configuration-set-event-destination --configuration-set-name "$CONFIG_SET" \
+    --event-destination-name "$COMPLAINT_DESTINATION" --event-destination "file://${TMP}/complaints-destination.json" --region "$REGION"
+fi
+
+# ---------------------------------------------------------------------------
+echo
+echo "=== 7. API Lambda ${API_FUNCTION}: unsubscribe, welcome emails, release announcements ==="
 cat > "$TMP/api-policy.json" <<EOF
 {
   "Version": "2012-10-17",
   "Statement": [{
-    "Sid": "ScheduleAndCancelPromotionalEmail",
+    "Sid": "ScheduleCancelAndAnnounce",
     "Effect": "Allow",
-    "Action": ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"],
+    "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"],
     "Resource": "${TABLE_ARN}"
   }]
 }
 EOF
-act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: schedule the welcome emails, list and cancel a person's messages)" \
+act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: schedule the welcome emails, cancel a person's messages, keep release drafts)" \
   aws iam put-role-policy --role-name "$API_ROLE" --policy-name "$API_POLICY" \
   --policy-document "file://${TMP}/api-policy.json"
 
@@ -555,27 +748,42 @@ act "put inline policy ${API_POLICY} on ${API_ROLE} (marketing table only: sched
   exit 1
 }
 set +e
-(umask 077 && python3 - "$TMP/api-config.json" "$KEY_FILE" "$TABLE" "$TMP/api-env.json" <<'PY'
+ADMINS_ARG="__keep__"
+if $ADMINS_GIVEN; then
+  ADMINS_ARG="$NEW_ADMINS"
+fi
+(umask 077 && python3 - "$TMP/api-config.json" "$TMP/api-env.json" "$TABLE" "$KEY_FILE" "$WEBHOOK_FILE" \
+  "$GITHUB_REPOSITORY" "$ADMINS_ARG" <<'PY'
 import json, sys
-cfg = json.load(open(sys.argv[1]))
+cfg_path, out, table, key_file, hook_file, repo, admins = sys.argv[1:8]
+cfg = json.load(open(cfg_path))
 if cfg.get("LastUpdateStatus") == "InProgress":
     sys.stderr.write("the API function is still being updated; try again in a minute\n")
     sys.exit(4)
 env = dict((cfg.get("Environment") or {}).get("Variables") or {})
-want = {"MARKETING_TABLE": sys.argv[3], "UNSUBSCRIBE_SIGNING_KEY": open(sys.argv[2]).read().strip()}
+want = {
+    "MARKETING_TABLE": table,
+    "UNSUBSCRIBE_SIGNING_KEY": open(key_file).read().strip(),
+    "GITHUB_WEBHOOK_SECRET": open(hook_file).read().strip(),
+    "GITHUB_REPOSITORY": repo,
+}
+if admins != "__keep__":
+    want["ADMIN_USER_IDS"] = ",".join(a.strip() for a in admins.split(",") if a.strip())
+count = len([a for a in (want.get("ADMIN_USER_IDS", env.get("ADMIN_USER_IDS", ""))).split(",") if a])
+print("admins: %d user id(s)%s" % (count, "" if admins != "__keep__" else " (kept)"))
 if all(env.get(k) == v for k, v in want.items()):
     print("already set; %d variable(s) in all" % len(env))
     sys.exit(3)
 others = len([k for k in env if k not in want])
 env.update(want)
-json.dump({"Variables": env}, open(sys.argv[4], "w"))
-print("will set MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY, keeping %d other variable(s) as they were" % others)
+json.dump({"Variables": env}, open(out, "w"))
+print("will set %s, keeping %d other variable(s) as they were" % (", ".join(sorted(want)), others))
 PY
 )
 API_RC=$?
 set -e
 if [ "$API_RC" -eq 3 ]; then
-  echo "MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY are already set on ${API_FUNCTION}."
+  echo "The promotional email settings are already set on ${API_FUNCTION}."
 elif [ "$API_RC" -eq 0 ]; then
   write_api_env() {
     local rev
@@ -584,7 +792,7 @@ elif [ "$API_RC" -eq 0 ]; then
       --revision-id "$rev" --environment "file://${TMP}/api-env.json" --query 'LastModified' --output text
     aws lambda wait function-updated --function-name "$API_FUNCTION" --region "$REGION"
   }
-  act "add MARKETING_TABLE and UNSUBSCRIBE_SIGNING_KEY to ${API_FUNCTION} (the other variables are written back as they were)" write_api_env
+  act "update the promotional email settings of ${API_FUNCTION} (the other variables are written back as they were)" write_api_env
 else
   exit 1
 fi
@@ -620,4 +828,17 @@ Before any real promotional email:
      account that opted in and confirmed its address, and check the email in
      Gmail (SPF, DKIM and DMARC pass, the unsubscribe link works).
   3. Only then --mode live --confirm-live.
+
+Release announcements (once the API code is deployed, and with your approval,
+since this changes the GitHub repository's settings):
+  1. GitHub > Settings > Webhooks > Add webhook, on ${GITHUB_REPOSITORY}:
+       Payload URL   ${WEBHOOK_URL}
+       Content type  application/json
+       Secret        the value of ${WEBHOOK_PARAM}:
+                     aws ssm get-parameter --name ${WEBHOOK_PARAM} --with-decryption \
+                       --query Parameter.Value --output text --region ${REGION}
+       Events        "Let me select individual events" > Releases only
+  2. GitHub sends a ping; the API answers 200. Publish a release: a draft appears
+     at https://${DOMAIN}/admin/announcements for the admins (--admin-user-ids).
+  3. Nothing is emailed until an admin approves and sends it, in live mode.
 EOF

@@ -47,9 +47,11 @@ const (
 	SourceLink = "link"
 	// SourceSettings: the switch on the Settings page.
 	SourceSettings = "settings"
+	// SourceComplaint: the person marked one of our emails as spam.
+	SourceComplaint = "complaint"
 )
 
-var knownSources = map[string]bool{SourceOneClick: true, SourceLink: true, SourceSettings: true}
+var knownSources = map[string]bool{SourceOneClick: true, SourceLink: true, SourceSettings: true, SourceComplaint: true}
 
 // Reasons a message did not go, or went back to wait. They are stored on the
 // message and used as a metric dimension, so the list is fixed.

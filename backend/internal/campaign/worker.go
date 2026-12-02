@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -84,6 +85,14 @@ type Templates map[string]Template
 // TemplateKey is the Templates key of a campaign step.
 func TemplateKey(campaign, step string) string { return campaign + "/" + step }
 
+// TemplateSource finds the template of a step that is not in Templates: the
+// steps of campaigns made at run time, such as one release announcement. ok is
+// false when there is none (the message then fails as no_template); an error
+// is a failed lookup, retried later.
+type TemplateSource interface {
+	Template(ctx context.Context, campaign, step string) (t Template, ok bool, err error)
+}
+
 // Campaigns lists the campaign names that have at least one template.
 func (t Templates) Campaigns() []string {
 	seen := map[string]bool{}
@@ -144,7 +153,12 @@ type Worker struct {
 	Mailer      notifier.Mailer
 	Suppression SuppressionChecker
 	Templates   Templates
-	Metrics     *Metrics
+	// More is asked for a template Templates does not have. Nil: none.
+	More    TemplateSource
+	Metrics *Metrics
+	// OnDone is told each message's final outcome (sent, failed, skipped), for
+	// summaries such as a release's delivery counts. Nil: nobody is told.
+	OnDone func(ctx context.Context, m Message, status, reason string)
 
 	Mode      Mode
 	Allowlist map[string]bool
@@ -220,6 +234,7 @@ func (w *Worker) process(ctx context.Context, m Message, sum *Summary) {
 		}
 		if ok {
 			w.failed(m, ReasonUnknownOutcome, sum)
+			w.done(ctx, m, StatusFailed, ReasonUnknownOutcome)
 		}
 		return
 	case StatusPending:
@@ -286,6 +301,17 @@ func (w *Worker) deliver(ctx context.Context, m Message, sum *Summary) {
 	}
 
 	tmpl := w.Templates[TemplateKey(m.Campaign, m.Step)]
+	if tmpl == nil && w.More != nil {
+		t, found, err := w.More.Template(ctx, m.Campaign, m.Step)
+		if err != nil {
+			log.Printf("campaign template_lookup_failed %s err=%v", m, err)
+			w.retry(ctx, m, ReasonLookupFailed, sum)
+			return
+		}
+		if found {
+			tmpl = t
+		}
+	}
 	if tmpl == nil {
 		w.finish(ctx, m, StatusFailed, ReasonNoTemplate, "", sum)
 		return
@@ -317,7 +343,7 @@ func (w *Worker) deliver(ctx context.Context, m Message, sum *Summary) {
 			// RFC 8058 one-click unsubscribe, which Gmail and Yahoo require of bulk senders.
 			{Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click"},
 		},
-		Tags: map[string]string{"campaign": m.Campaign, "step": m.Step},
+		Tags: messageTags(m),
 	})
 	w.pace(ctx)
 	switch {
@@ -362,6 +388,7 @@ func (w *Worker) finish(ctx context.Context, m Message, status, reason, messageI
 		// unknown_outcome. It is not sent again.
 		log.Printf("campaign record_failed %s status=%s reason=%s messageId=%s err=%v", m, status, reason, messageID, err)
 	}
+	w.done(ctx, m, status, reason)
 	switch status {
 	case StatusSent:
 		sum.Sent++
@@ -391,6 +418,7 @@ func (w *Worker) drop(ctx context.Context, m Message, status, reason string, now
 	if !ok {
 		return
 	}
+	w.done(ctx, m, status, reason)
 	if status == StatusFailed {
 		w.failed(m, reason, sum)
 		return
@@ -398,6 +426,12 @@ func (w *Worker) drop(ctx context.Context, m Message, status, reason string, now
 	sum.Skipped++
 	w.Metrics.Skipped(reason)
 	log.Printf("campaign result=skipped %s reason=%s", m, reason)
+}
+
+func (w *Worker) done(ctx context.Context, m Message, status, reason string) {
+	if w.OnDone != nil {
+		w.OnDone(ctx, m, status, reason)
+	}
 }
 
 func (w *Worker) profile(ctx context.Context, userID string) (map[string]dbtypes.AttributeValue, error) {
@@ -423,6 +457,22 @@ func Backoff(attempts int) time.Duration {
 		d *= 2
 	}
 	return min(d, maxBackoff)
+}
+
+// tagValue is what SES allows in a message tag value.
+var tagValue = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
+
+// messageTags are the SES tags of a promotional email. They come back with
+// SES events: campaign counts bounces and complaints by campaign in
+// CloudWatch, and user lets a complaint unsubscribe the right account without
+// looking the address up (see the feedback package). A user id that is not a
+// valid tag value is left out; the address lookup covers that case.
+func messageTags(m Message) map[string]string {
+	tags := map[string]string{"campaign": m.Campaign, "step": m.Step}
+	if tagValue.MatchString(m.UserID) {
+		tags["user"] = m.UserID
+	}
+	return tags
 }
 
 // unsubscribeLinks returns the page link for the email body and the one-click

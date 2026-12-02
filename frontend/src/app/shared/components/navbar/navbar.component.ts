@@ -40,6 +40,7 @@ import { ThemeService } from '../../../core/services/theme.service';
           <a routerLink="/shorts/history" routerLinkActive="active" class="link wide">History</a>
           <a routerLink="/dashboard" routerLinkActive="active" class="link wide">Dashboard</a>
           <a routerLink="/profile" routerLinkActive="active" class="link wide">Profile</a>
+          <a routerLink="/whats-new" routerLinkActive="active" class="link wide">What's new</a>
           <a routerLink="/profile" class="icon-btn narrow" aria-label="Profile">
             <svg lucideIcon="user" [size]="17"></svg>
           </a>

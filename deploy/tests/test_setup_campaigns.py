@@ -43,7 +43,17 @@ WRITE = {("dynamodb", "create-table"), ("dynamodb", "wait"), ("dynamodb", "updat
          ("iam", "put-role-policy"), ("lambda", "create-function"), ("lambda", "update-function-code"),
          ("lambda", "wait"), ("lambda", "update-function-configuration"), ("lambda", "put-function-concurrency"),
          ("logs", "create-log-group"), ("logs", "put-retention-policy"), ("events", "put-rule"),
-         ("lambda", "add-permission"), ("events", "put-targets"), ("lambda", "invoke"), ("ssm", "put-parameter")}
+         ("lambda", "add-permission"), ("events", "put-targets"), ("lambda", "invoke"), ("ssm", "put-parameter"),
+         ("sns", "create-topic"), ("sns", "set-topic-attributes"), ("sns", "subscribe")}
+
+FEEDBACK_FN = "indifferent-fun-marketing-feedback"
+CAMPAIGNS_ROLE = "indifferent-fun-campaigns-role"
+
+def fn_key():
+    return "feedback_function" if flag("--function-name") == FEEDBACK_FN else "function"
+
+def perm_key():
+    return "feedback_permission" if flag("--function-name") == FEEDBACK_FN else "permission"
 
 def flag(name):
     return argv[argv.index(name) + 1] if name in argv else None
@@ -73,9 +83,20 @@ elif (service, op) == ("sesv2", "get-account"):
     a = w["ses_account"]
     print("\t".join(str(a[k]) for k in ("production", "max24", "rate", "sent24", "enabled")))
 elif (service, op) == ("sns", "get-topic-attributes"):
-    if not w.get("topic", True):
+    if flag("--topic-arn").endswith(":indifferent-fun-marketing-feedback"):
+        if "feedback_topic" not in w:
+            notfound()
+    elif not w.get("topic", True):
         notfound()
     print("{}")
+elif (service, op) == ("sns", "create-topic"):
+    w.setdefault("feedback_topic", {}); w.setdefault("topics_created", 0); w["topics_created"] += 1; save()
+    print("arn:aws:sns:ap-south-1:%s:%s" % (w["account"], flag("--name")))
+elif (service, op) == ("sns", "set-topic-attributes"):
+    w.setdefault("feedback_topic", {})[flag("--attribute-name")] = json.loads(file_arg(flag("--attribute-value"))); save()
+elif (service, op) == ("sns", "subscribe"):
+    w.setdefault("subscriptions", {})[flag("--notification-endpoint")] = {"protocol": flag("--protocol"), "topic": flag("--topic-arn")}
+    save(); print("arn:sub")
 elif (service, op) == ("dynamodb", "describe-table"):
     t = w.get("table")
     if not t:
@@ -100,18 +121,30 @@ elif (service, op) == ("sesv2", "create-configuration-set"):
 elif (service, op) == ("sesv2", "get-configuration-set-event-destinations"):
     if not w.get("config_set"):
         notfound()
-    print(w.get("destination_name", "None"))
+    import re
+    name = re.search(r"Name=='([^']+)'", flag("--query")).group(1)
+    print(name if name in w.get("destinations", {}) else "None")
 elif op in ("create-configuration-set-event-destination", "update-configuration-set-event-destination"):
-    w["destination_name"] = flag("--event-destination-name")
-    w["destination"] = json.loads(file_arg(flag("--event-destination"))); save()
+    name = flag("--event-destination-name")
+    doc = json.loads(file_arg(flag("--event-destination")))
+    w.setdefault("destinations", {})[name] = doc
+    if name == "campaign-metrics":
+        w["destination"] = doc
+    save()
 elif (service, op) == ("cloudwatch", "put-metric-alarm"):
     w.setdefault("alarms", {})[flag("--alarm-name")] = {"metric": flag("--metric-name"), "actions": flag("--alarm-actions")}
     save()
 elif (service, op) == ("iam", "get-role"):
-    if not w.get("role"):
+    exists = w.get("role") if flag("--role-name") == CAMPAIGNS_ROLE else w.get("roles", {}).get(flag("--role-name"))
+    if not exists:
         sys.stderr.write("An error occurred (NoSuchEntity)\n"); sys.exit(254)
 elif (service, op) == ("iam", "create-role"):
-    w["role"] = {"trust": json.loads(file_arg(flag("--assume-role-policy-document")))}; save()
+    role = {"trust": json.loads(file_arg(flag("--assume-role-policy-document")))}
+    if flag("--role-name") == CAMPAIGNS_ROLE:
+        w["role"] = role
+    else:
+        w.setdefault("roles", {})[flag("--role-name")] = role
+    save()
     print("arn:aws:iam::%s:role/%s" % (w["account"], flag("--role-name")))
 elif (service, op) == ("iam", "put-role-policy"):
     doc = json.loads(file_arg(flag("--policy-document")))
@@ -129,7 +162,7 @@ elif (service, op) == ("ssm", "put-parameter"):
     w.setdefault("ssm", {})[flag("--name")] = {"Type": flag("--type"), "Value": file_arg(flag("--value"))}; save()
     print("1")
 elif (service, op) == ("lambda", "get-function"):
-    if not w.get("function"):
+    if not w.get(fn_key()):
         notfound()
 elif (service, op) == ("lambda", "get-function-configuration"):
     if flag("--function-name") == "indifferent-fun-api":
@@ -143,8 +176,8 @@ elif (service, op) == ("lambda", "get-function-configuration"):
         q = flag("--query")
         print(w["function"]["env"].get(q.rsplit(".", 1)[1], "None"))
 elif (service, op) == ("lambda", "create-function"):
-    w["function"] = {"env": json.loads(file_arg(flag("--environment")))["Variables"], "timeout": flag("--timeout")}; save()
-    print("arn")
+    w[fn_key()] = {"env": json.loads(file_arg(flag("--environment")))["Variables"], "timeout": flag("--timeout"), "role": flag("--role")}
+    save(); print("arn")
 elif (service, op) == ("lambda", "update-function-configuration"):
     env = json.loads(file_arg(flag("--environment")))["Variables"]
     if flag("--function-name") == "indifferent-fun-api":
@@ -154,16 +187,19 @@ elif (service, op) == ("lambda", "update-function-configuration"):
         w.setdefault("api_updates", 0)
         w["api_updates"] += 1
     else:
-        w["function"]["env"] = env
+        w[fn_key()]["env"] = env
     save()
 elif (service, op) == ("lambda", "put-function-concurrency"):
     w["function"]["concurrency"] = flag("--reserved-concurrent-executions"); save()
 elif (service, op) == ("lambda", "get-policy"):
-    if not w.get("permission"):
+    if not w.get(perm_key()):
         notfound()
-    print(json.dumps({"Statement": [{"Condition": {"ArnLike": {"AWS:SourceArn": w["permission"]}}}]}))
+    print(json.dumps({"Statement": [{"Condition": {"ArnLike": {"AWS:SourceArn": w[perm_key()]}}}]}))
 elif (service, op) == ("lambda", "add-permission"):
-    w["permission"] = flag("--source-arn"); save()
+    w[perm_key()] = flag("--source-arn")
+    if flag("--function-name") == FEEDBACK_FN:
+        w["feedback_principal"] = flag("--principal")
+    save()
 elif (service, op) == ("events", "put-rule"):
     w["rule"] = {"schedule": flag("--schedule-expression"), "state": flag("--state")}; save()
 elif (service, op) == ("events", "put-targets"):
@@ -177,6 +213,7 @@ elif (service, op) == ("lambda", "invoke"):
 
 API_SECRETS = {"JWT_SECRET": "jwt-secret-value-123", "GOOGLE_CLIENT_SECRET": "oauth-secret-456", "USERS_TABLE": "indifferent-fun-users"}
 KEY_PARAM = "/indifferent-fun/campaigns/UNSUBSCRIBE_SIGNING_KEY"
+WEBHOOK_PARAM = "/indifferent-fun/campaigns/GITHUB_WEBHOOK_SECRET"
 
 
 def empty_account(**over):
@@ -260,7 +297,8 @@ class Campaigns(unittest.TestCase):
         self.assertEqual(w["rule"], {"schedule": "rate(5 minutes)", "state": "ENABLED"})
         self.assertEqual(w["permission"], "arn:aws:events:ap-south-1:%s:rule/indifferent-fun-campaigns-schedule" % ACCOUNT)
         self.assertEqual(set(w["alarms"]), {"indifferent-fun-marketing-bounce-rate", "indifferent-fun-marketing-complaint-rate",
-                                            "indifferent-fun-campaigns-failed", "indifferent-fun-campaigns-errors"})
+                                            "indifferent-fun-campaigns-failed", "indifferent-fun-campaigns-errors",
+                                            "indifferent-fun-marketing-feedback-errors"})
         for a in w["alarms"].values():
             self.assertEqual(a["actions"], "arn:aws:sns:ap-south-1:%s:indifferent-fun-email-alerts" % ACCOUNT)
         self.assertIn("OK: the worker runs in mode off", r.text)
@@ -270,14 +308,20 @@ class Campaigns(unittest.TestCase):
         statements = self.world["role"]["policy"]["Statement"]
         actions = {a for s in statements for a in ([s["Action"]] if isinstance(s["Action"], str) else s["Action"])}
         self.assertEqual(actions, {"ses:SendEmail", "ses:GetSuppressedDestination", "dynamodb:GetItem",
-                                   "dynamodb:UpdateItem", "dynamodb:Query"})
+                                   "dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:PutItem", "dynamodb:Scan"})
         send = next(s for s in statements if s["Action"] == "ses:SendEmail")
         self.assertEqual(sorted(send["Resource"]), sorted([
             "arn:aws:ses:ap-south-1:%s:identity/indifferent.fun" % ACCOUNT,
             "arn:aws:ses:ap-south-1:%s:configuration-set/indifferent-marketing" % ACCOUNT]))
-        users = next(s for s in statements if s.get("Sid") == "ReadProfiles")
-        self.assertEqual(users["Action"], "dynamodb:GetItem")
+        users = next(s for s in statements if s.get("Sid") == "ReadProfilesAndFindTheAudience")
+        self.assertEqual(sorted(users["Action"]), ["dynamodb:GetItem", "dynamodb:Scan"])
         self.assertTrue(users["Resource"].endswith(":table/indifferent-fun-users"))
+        # Nothing may write to the users table.
+        for st in statements:
+            res = st["Resource"] if isinstance(st["Resource"], list) else [st["Resource"]]
+            acts = st["Action"] if isinstance(st["Action"], list) else [st["Action"]]
+            if any(r.endswith(":table/indifferent-fun-users") for r in res):
+                self.assertFalse({"dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"} & set(acts))
 
     def test_a_second_run_changes_nothing_it_does_not_need_to(self):
         self.assertEqual(self.run_script("--apply").rc, 0)
@@ -330,6 +374,15 @@ class Campaigns(unittest.TestCase):
     def test_the_signing_key_is_made_once_and_shared_with_both_lambdas(self):
         r = self.run_script("--apply")
         self.assertEqual(r.rc, 0, r.text)
+        hook = self.world["ssm"][WEBHOOK_PARAM]["Value"]
+        self.assertEqual(self.world["api_function"]["env"]["GITHUB_WEBHOOK_SECRET"], hook)
+        self.assertEqual(self.world["api_function"]["env"]["GITHUB_REPOSITORY"], "RahulKumar1119/indifferent")
+        self.assertNotIn("GITHUB_WEBHOOK_SECRET", self.world["function"]["env"], "the worker has no use for it")
+        self.assertNotIn(hook, r.text, "the webhook secret was printed")
+        for c in r.calls:
+            self.assertFalse(any(hook in a for a in c["argv"]), "the webhook secret was an argument: %s" % c["call"])
+        self.assertIn("Payload URL   https://api.indifferent.fun/webhooks/github", r.text)
+        self.assertIn("Releases only", r.text)
         key = self.world["ssm"][KEY_PARAM]
         self.assertEqual(key["Type"], "SecureString")
         self.assertRegex(key["Value"], r"^[0-9a-f]{64}$")
@@ -346,6 +399,9 @@ class Campaigns(unittest.TestCase):
         self.assertNotIn(["ssm", "put-parameter"], r.mutating())
         self.assertEqual(self.world["ssm"][KEY_PARAM]["Value"], key["Value"])
         self.assertIn("already set on indifferent-fun-api", r.text)
+        hook = self.world["ssm"][WEBHOOK_PARAM]
+        self.assertEqual(hook["Type"], "SecureString")
+        self.assertRegex(hook["Value"], r"^[0-9a-f]{64}$")
         self.assertEqual(self.world["api_updates"], 1)
 
     def test_the_api_environment_keeps_its_other_variables_and_secrets(self):
@@ -357,11 +413,27 @@ class Campaigns(unittest.TestCase):
             self.assertNotIn(v, r.text, "an API secret was printed")
         self.assertIn("keeping 3 other variable(s) as they were", r.text)
 
-    def test_the_api_role_may_only_schedule_list_and_cancel_messages(self):
+    def test_admins_are_set_when_given_and_kept_otherwise(self):
+        r = self.run_script("--apply", "--admin-user-ids", "0f8fad5b-d9cb-469f-a165-70867728950e,112233445566778899")
+        self.assertEqual(r.rc, 0, r.text)
+        self.assertEqual(self.world["api_function"]["env"]["ADMIN_USER_IDS"], "0f8fad5b-d9cb-469f-a165-70867728950e,112233445566778899")
+        self.assertIn("admins: 2 user id(s)", r.text)
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        self.assertEqual(self.world["api_function"]["env"]["ADMIN_USER_IDS"], "0f8fad5b-d9cb-469f-a165-70867728950e,112233445566778899")
+        self.assertIn("admins: 2 user id(s) (kept)", r.text)
+
+    def test_the_script_never_adds_the_webhook_to_github(self):
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        self.assertFalse(any(c["call"][0] not in ("sts", "sesv2", "sns", "dynamodb", "cloudwatch", "iam", "lambda", "logs", "events", "ssm")
+                             for c in r.calls))
+
+    def test_the_api_role_may_only_use_the_marketing_table(self):
         self.assertEqual(self.run_script("--apply").rc, 0)
         doc = self.world["other_policies"]["indifferent-fun-lambda-role/indifferent-fun-api-marketing"]
         (st,) = doc["Statement"]
-        self.assertEqual(sorted(st["Action"]), ["dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"])
+        self.assertEqual(sorted(st["Action"]), ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"])
         self.assertEqual(st["Resource"], "arn:aws:dynamodb:ap-south-1:%s:table/indifferent-fun-marketing" % ACCOUNT)
 
     def test_a_key_parameter_of_the_wrong_type_is_refused(self):
@@ -382,9 +454,43 @@ class Campaigns(unittest.TestCase):
         self.assertEqual(r.rc, 1)
         self.assertIn("could not read indifferent-fun-api", r.text)
 
+    def test_complaints_reach_the_feedback_lambda_and_nothing_else(self):
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        w = self.world
+        topic = "arn:aws:sns:ap-south-1:%s:indifferent-fun-marketing-feedback" % ACCOUNT
+        dest = w["destinations"]["complaints"]
+        self.assertEqual(dest["MatchingEventTypes"], ["COMPLAINT"])
+        self.assertEqual(dest["SnsDestination"]["TopicArn"], topic)
+        (st,) = w["feedback_topic"]["Policy"]["Statement"]
+        self.assertEqual(st["Principal"], {"Service": "ses.amazonaws.com"})
+        self.assertEqual(st["Action"], "sns:Publish")
+        self.assertEqual(st["Condition"]["ArnLike"]["AWS:SourceArn"],
+                         "arn:aws:ses:ap-south-1:%s:configuration-set/indifferent-marketing" % ACCOUNT)
+        self.assertEqual(st["Condition"]["StringEquals"]["AWS:SourceAccount"], ACCOUNT)
+        fn = "arn:aws:lambda:ap-south-1:%s:function:indifferent-fun-marketing-feedback" % ACCOUNT
+        self.assertEqual(w["subscriptions"][fn], {"protocol": "lambda", "topic": topic})
+        self.assertEqual((w["feedback_permission"], w["feedback_principal"]), (topic, "sns.amazonaws.com"))
+        env = w["feedback_function"]["env"]
+        self.assertEqual(env, {"USERS_TABLE": "indifferent-fun-users", "MARKETING_TABLE": "indifferent-fun-marketing",
+                               "FEEDBACK_TOPIC_ARN": topic})
+        self.assertTrue(w["feedback_function"]["role"].endswith(":role/indifferent-fun-marketing-feedback-role"))
+        doc = w["other_policies"]["indifferent-fun-marketing-feedback-role/indifferent-fun-marketing-feedback-permissions"]
+        grants = {(st["Resource"].rsplit("/", 1)[1], a) for st in doc["Statement"] for a in st["Action"]}
+        self.assertEqual(grants, {("indifferent-fun-users", "dynamodb:GetItem"), ("indifferent-fun-users", "dynamodb:UpdateItem"),
+                                  ("indifferent-fun-marketing", "dynamodb:Query"), ("indifferent-fun-marketing", "dynamodb:UpdateItem")})
+        # The metrics destination is still there, and still counts complaints.
+        self.assertIn("COMPLAINT", w["destinations"]["campaign-metrics"]["MatchingEventTypes"])
+
+        r = self.run_script("--apply")
+        self.assertEqual(r.rc, 0, r.text)
+        for once in (["sns", "create-topic"], ["iam", "create-role"], ["lambda", "create-function"], ["lambda", "add-permission"],
+                     ["sesv2", "create-configuration-set-event-destination"]):
+            self.assertNotIn(once, r.mutating(), once)
+
     def test_bad_arguments_are_refused_before_any_call(self):
         for args in (["--mode", "on"], ["--test-recipients", "not-an-address"], ["--test-recipients", "a@b.co, c@d.co"],
-                     ["--frobnicate"], ["--mode"]):
+                     ["--frobnicate"], ["--mode"], ["--admin-user-ids", "a b"], ["--admin-user-ids", "x;rm"], ["--admin-user-ids"]):
             r = self.run_script("--apply", *args)
             self.assertEqual(r.rc, 1, args)
             self.assertEqual(r.calls, [], args)

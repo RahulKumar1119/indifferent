@@ -25,6 +25,7 @@ import (
 	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/narrator"
 	"github.com/rahul/indifferent/backend/internal/notifier"
+	"github.com/rahul/indifferent/backend/internal/release"
 	"github.com/rahul/indifferent/backend/internal/shorts/rank"
 	"github.com/rahul/indifferent/backend/internal/slidegen"
 	"github.com/rahul/indifferent/backend/internal/stockcache"
@@ -282,8 +283,33 @@ func main() {
 		}
 	}
 
+	// Release announcements (#370). The GitHub webhook makes drafts when
+	// GITHUB_WEBHOOK_SECRET (at least 32 bytes) and GITHUB_REPOSITORY are set
+	// with MARKETING_TABLE; ADMIN_USER_IDS lists who may edit, approve and send
+	// them. Prereleases are skipped unless ANNOUNCE_PRERELEASES is true or 1.
+	var releases *release.Store
+	if campaigns != nil {
+		releases = &release.Store{DB: dbClient, Table: campaigns.Table}
+	}
+	admins := map[string]bool{}
+	for _, id := range strings.Split(os.Getenv("ADMIN_USER_IDS"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			admins[id] = true
+		}
+	}
+	webhookSecret := []byte(os.Getenv("GITHUB_WEBHOOK_SECRET"))
+	if len(webhookSecret) > 0 && len(webhookSecret) < release.MinSecretBytes {
+		log.Fatalf("GITHUB_WEBHOOK_SECRET must be at least %d bytes", release.MinSecretBytes)
+	}
+	log.Printf("release announcements webhook=%v admins=%d", releases != nil && len(webhookSecret) > 0, len(admins))
+
 	// Create API handler
 	handler := &api.APIHandler{
+		Releases:              releases,
+		GitHubWebhookSecret:   webhookSecret,
+		GitHubRepository:      strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY")),
+		AllowPrereleases:      appconfig.Enabled(os.Getenv("ANNOUNCE_PRERELEASES")),
+		Admins:                admins,
 		Unsubscribe:           unsubscribe,
 		Campaigns:             campaigns,
 		CampaignMetrics:       campaignMetrics,
