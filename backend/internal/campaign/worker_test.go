@@ -318,7 +318,7 @@ func TestWorker_SendsAnOptedInMessageWithUnsubscribeHeadersAndTags(t *testing.T)
 	if fmt.Sprint(msg.Headers) != fmt.Sprint(wantHeaders) {
 		t.Errorf("headers %v, want %v", msg.Headers, wantHeaders)
 	}
-	if msg.Tags["campaign"] != "welcome" || msg.Tags["step"] != "day-0" {
+	if msg.Tags["campaign"] != "welcome" || msg.Tags["step"] != "day-0" || msg.Tags["user"] != "u1" {
 		t.Errorf("tags %v", msg.Tags)
 	}
 	if got := f.store.messageIDs["u1|welcome|day-0"]; got != "ses-1" {
@@ -737,5 +737,14 @@ func TestWorker_TellsOnDoneEveryFinalOutcome(t *testing.T) {
 		if got[u] != w {
 			t.Errorf("%s: %q, want %q", u, got[u], w)
 		}
+	}
+}
+
+func TestMessageTags_LeaveOutAUserIDSESWouldRefuse(t *testing.T) {
+	if got := messageTags(Message{UserID: "0f8fad5b-d9cb-469f", Campaign: "welcome", Step: "day-0"}); got["user"] != "0f8fad5b-d9cb-469f" {
+		t.Errorf("%v", got)
+	}
+	if got := messageTags(Message{UserID: "a b/c", Campaign: "welcome", Step: "day-0"}); len(got) != 2 {
+		t.Errorf("%v", got)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -342,7 +343,7 @@ func (w *Worker) deliver(ctx context.Context, m Message, sum *Summary) {
 			// RFC 8058 one-click unsubscribe, which Gmail and Yahoo require of bulk senders.
 			{Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click"},
 		},
-		Tags: map[string]string{"campaign": m.Campaign, "step": m.Step},
+		Tags: messageTags(m),
 	})
 	w.pace(ctx)
 	switch {
@@ -456,6 +457,22 @@ func Backoff(attempts int) time.Duration {
 		d *= 2
 	}
 	return min(d, maxBackoff)
+}
+
+// tagValue is what SES allows in a message tag value.
+var tagValue = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
+
+// messageTags are the SES tags of a promotional email. They come back with
+// SES events: campaign counts bounces and complaints by campaign in
+// CloudWatch, and user lets a complaint unsubscribe the right account without
+// looking the address up (see the feedback package). A user id that is not a
+// valid tag value is left out; the address lookup covers that case.
+func messageTags(m Message) map[string]string {
+	tags := map[string]string{"campaign": m.Campaign, "step": m.Step}
+	if tagValue.MatchString(m.UserID) {
+		tags["user"] = m.UserID
+	}
+	return tags
 }
 
 // unsubscribeLinks returns the page link for the email body and the one-click
