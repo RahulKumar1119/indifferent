@@ -1,8 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LoginComponent } from './login.component';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { LucideCheck, LucideLoader2, provideLucideIcons } from '@lucide/angular';
 import { AdsConversionService } from '../../core/services/ads-conversion.service';
@@ -188,6 +188,89 @@ describe('LoginComponent', () => {
       component.password = 'a-long-enough-password';
       component.submitPasswordForm();
       expect(trackSignInClick).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('promotional email consent (#370)', () => {
+    type Redirecting = { redirectTo(url: string): void };
+    type Preparing = { oauthReady: Promise<void> };
+    const checkbox = () =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('[data-testid="marketing-consent"]');
+
+    function showSignup(): void {
+      component.isSignupMode = true;
+      fixture.detectChanges();
+    }
+
+    async function continueWithGoogle(): Promise<void> {
+      spyOn(component as unknown as Redirecting, 'redirectTo');
+      sessionStorage.clear();
+      await (component as unknown as Preparing).oauthReady;
+      const button = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Continue with Google'),
+      );
+      button!.click();
+      afterReport!();
+    }
+
+    function submitSignup(): unknown {
+      spyOn(TestBed.inject(Router), 'navigateByUrl'); // the test has no routes to land on
+      component.email = 'new@example.com';
+      component.password = 'a-long-enough-password';
+      component.submitPasswordForm();
+      const req = TestBed.inject(HttpTestingController).expectOne(`${environment.apiUrl}/auth/signup`);
+      const body = req.request.body;
+      req.flush({ accessToken: 'at', expiresIn: 900 });
+      return body;
+    }
+
+    afterEach(() => sessionStorage.clear());
+
+    it('is not on the sign-in form', () => {
+      expect(checkbox()).toBeNull();
+    });
+
+    it('is on the sign-up form, optional and unchecked', async () => {
+      showSignup();
+      await fixture.whenStable();
+      const box = checkbox();
+      expect(box).not.toBeNull();
+      expect(box!.checked).toBeFalse();
+      expect(box!.required).toBeFalse();
+      expect(box!.closest('label')!.textContent).toContain('I can unsubscribe at any time');
+    });
+
+    it('lets a person sign up without ticking it, and sends no consent', () => {
+      showSignup();
+      expect(submitSignup()).toEqual(jasmine.objectContaining({ email: 'new@example.com', marketingConsent: false }));
+    });
+
+    it('sends the consent with an email sign-up when ticked', async () => {
+      showSignup();
+      await fixture.whenStable();
+      checkbox()!.click();
+      fixture.detectChanges();
+      expect(component.marketingConsent).toBeTrue();
+      expect(submitSignup()).toEqual(jasmine.objectContaining({ marketingConsent: true }));
+    });
+
+    it('carries a ticked box through the Google sign-up', async () => {
+      showSignup();
+      component.marketingConsent = true;
+      await continueWithGoogle();
+      expect(takeOAuthFlow()?.marketingConsent).toBeTrue();
+    });
+
+    it('carries no consent through Google from the sign-up form when unticked', async () => {
+      showSignup();
+      await continueWithGoogle();
+      expect(takeOAuthFlow()?.marketingConsent).toBeFalse();
+    });
+
+    it('never carries consent from the sign-in form, whatever was ticked before', async () => {
+      component.marketingConsent = true; // ticked on the sign-up form, then switched to sign in
+      await continueWithGoogle();
+      expect(takeOAuthFlow()?.marketingConsent).toBeFalse();
     });
   });
 });

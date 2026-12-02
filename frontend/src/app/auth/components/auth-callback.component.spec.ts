@@ -20,11 +20,11 @@ describe('AuthCallbackComponent', () => {
   /** Opens the callback page as Google would send the browser back to it. */
   function createComponent(
     queryParams: Record<string, string> = {},
-    flow: { state: string; verifier: string } | null = { state: STATE, verifier: VERIFIER },
+    flow: { state: string; verifier: string; marketingConsent?: boolean } | null = { state: STATE, verifier: VERIFIER },
     rememberedAt?: number,
   ) {
     sessionStorage.clear();
-    if (flow) rememberOAuthFlow({ ...flow, challenge: '' }, rememberedAt);
+    if (flow) rememberOAuthFlow({ state: flow.state, verifier: flow.verifier, challenge: '' }, rememberedAt, { marketingConsent: flow.marketingConsent });
     TestBed.configureTestingModule({
       imports: [AuthCallbackComponent],
       providers: [
@@ -58,6 +58,20 @@ describe('AuthCallbackComponent', () => {
       const req = httpTesting.expectOne(`${environment.apiUrl}/auth/google/callback`);
       expect(req.request.method).toBe('POST');
       expect(req.request.body).toEqual({ code: 'test-auth-code', codeVerifier: VERIFIER });
+      req.flush({ accessToken: 'at', expiresIn: 3600 });
+    });
+
+    it('sends the promotional email consent when the sign-up checkbox was ticked (#370)', () => {
+      createComponent({ code: 'test-auth-code', state: STATE }, { state: STATE, verifier: VERIFIER, marketingConsent: true });
+      const req = httpTesting.expectOne(`${environment.apiUrl}/auth/google/callback`);
+      expect(req.request.body).toEqual({ code: 'test-auth-code', codeVerifier: VERIFIER, marketingConsent: true });
+      req.flush({ accessToken: 'at', expiresIn: 3600 });
+    });
+
+    it('sends no consent when the checkbox was not ticked', () => {
+      createComponent({ code: 'test-auth-code', state: STATE }, { state: STATE, verifier: VERIFIER, marketingConsent: false });
+      const req = httpTesting.expectOne(`${environment.apiUrl}/auth/google/callback`);
+      expect(req.request.body.marketingConsent).toBeUndefined();
       req.flush({ accessToken: 'at', expiresIn: 3600 });
     });
 

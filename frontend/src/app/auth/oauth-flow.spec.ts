@@ -53,8 +53,22 @@ describe('oauth-flow', () => {
 
     it('hands back what was remembered, once', () => {
       rememberOAuthFlow(flow);
-      expect(takeOAuthFlow()).toEqual({ state: flow.state, verifier: flow.verifier });
+      expect(takeOAuthFlow()).toEqual({ state: flow.state, verifier: flow.verifier, marketingConsent: false });
       expect(takeOAuthFlow()).toBeNull(); // one sign-in can only be finished once
+    });
+
+    it('carries a ticked promotional email checkbox across the round trip (#370)', () => {
+      rememberOAuthFlow(flow, Date.now(), { marketingConsent: true });
+      expect(takeOAuthFlow()?.marketingConsent).toBeTrue();
+    });
+
+    it('reads anything but an explicit true as no consent', () => {
+      for (const consent of [undefined, false, 'true', 1, null]) {
+        sessionStorage.setItem('indifferent.oauthFlow', JSON.stringify({
+          state: flow.state, verifier: flow.verifier, createdAt: Date.now(), marketingConsent: consent,
+        }));
+        expect(takeOAuthFlow()?.marketingConsent).withContext(String(consent)).toBeFalse();
+      }
     });
 
     it('never stores the challenge, only what the callback needs', () => {

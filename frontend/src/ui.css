@@ -89,6 +89,14 @@
 .ui-field:disabled { opacity: 0.55; cursor: not-allowed; background: var(--color-paper-2); }
 .ui-field[aria-invalid='true'] { border-color: var(--color-negative); }
 
+/* ---- Checkbox with a label that may wrap: the box stays on the first line ---- */
+.ui-check { display: flex; align-items: flex-start; gap: var(--space-sm); cursor: pointer; font-size: var(--type-sm); color: var(--color-ink-2); }
+.ui-check input { width: 1.25rem; height: 1.25rem; margin: 0.1em 0 0; accent-color: var(--color-accent); flex: none; }
+/* The native box follows the page's color-scheme; in a region pinned to one tone it must match that tone,
+   or an empty box on light paper draws as a dark square that reads as ticked. */
+.hm-on-light .ui-check input { color-scheme: light; }
+.hm-on-dark .ui-check input { color-scheme: dark; }
+
 /* ---- Surface: one level, a hairline and a lighter step, no shadow ---- */
 .ui-surface {
   background: var(--color-paper-2);

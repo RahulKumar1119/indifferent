@@ -94,9 +94,12 @@ func (m *mockSFN) StopExecution(ctx context.Context, params *sfn.StopExecutionIn
 // mockAuthService is a mock GoogleAuthService.
 type mockAuthService struct {
 	authenticateFunc func(ctx context.Context, authCode, codeVerifier string) (*models.AuthTokens, error)
+	// gotOpts is the SignupOptions of the last Authenticate call.
+	gotOpts auth.SignupOptions
 }
 
-func (m *mockAuthService) Authenticate(ctx context.Context, authCode, codeVerifier string) (*models.AuthTokens, error) {
+func (m *mockAuthService) Authenticate(ctx context.Context, authCode, codeVerifier string, opts auth.SignupOptions) (*models.AuthTokens, error) {
+	m.gotOpts = opts
 	if m.authenticateFunc != nil {
 		return m.authenticateFunc(ctx, authCode, codeVerifier)
 	}

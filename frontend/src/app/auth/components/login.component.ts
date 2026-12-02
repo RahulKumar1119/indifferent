@@ -44,6 +44,7 @@ import { OAuthFlow, createOAuthFlow, rememberOAuthFlow } from '../oauth-flow';
     form { display: grid; gap: var(--space-md); }
     .field { display: grid; gap: var(--space-2xs); }
     .hint { font-size: var(--type-xs); color: var(--color-muted); }
+    .consent { margin-top: var(--space-lg); }
     .alert { margin-bottom: var(--space-md); padding: var(--space-sm) var(--space-md); border: 1px solid color-mix(in oklab, var(--color-negative) 45%, transparent); border-radius: var(--radius-control); background: color-mix(in oklab, var(--color-negative) 8%, var(--color-paper)); color: var(--color-ink); font-size: var(--type-sm); }
     .toggle { margin-top: var(--space-md); text-align: center; font-size: var(--type-sm); color: var(--color-ink-2); }
     .toggle a, .terms a { color: var(--color-accent-text); text-decoration: underline; text-underline-offset: 0.2em; font-weight: 600; }
@@ -76,6 +77,14 @@ import { OAuthFlow, createOAuthFlow, rememberOAuthFlow } from '../oauth-flow';
         <div class="form-inner">
           <h2>{{ isSignupMode ? 'Create your account.' : 'Sign in to your studio.' }}</h2>
           <p class="sub">Continue with Google, or use your email. No credit card.</p>
+
+          @if (isSignupMode) {
+            <!-- Optional promotional email consent (#370): unchecked by default, covers Google and email sign-up alike. -->
+            <label class="ui-check consent">
+              <input type="checkbox" [(ngModel)]="marketingConsent" name="marketingConsent" data-testid="marketing-consent">
+              <span>Email me product tips, new feature updates and occasional offers from Indifferent. I can unsubscribe at any time.</span>
+            </label>
+          }
 
           <button type="button" (click)="signInWithGoogle()" class="ui-btn ui-btn--secondary btn-block google-btn">
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -164,6 +173,8 @@ export class LoginComponent implements OnInit {
   email = '';
   name = '';
   password = '';
+  /** The optional promotional email checkbox. Unchecked by default; only shown, and only sent, when signing up. */
+  marketingConsent = false;
   submitting = false;
   formError = '';
   private postAuthPath = '/new';
@@ -226,7 +237,8 @@ export class LoginComponent implements OnInit {
     // One flow per sign-in. This one is spent; a fresh one is made for the next
     // click (the back button can bring the user back to this page as it was).
     this.oauthFlow = null;
-    rememberOAuthFlow(flow);
+    // The checkbox only exists on the sign-up form; a sign-in never carries consent.
+    rememberOAuthFlow(flow, Date.now(), { marketingConsent: this.wantsMarketing() });
     const params = new URLSearchParams({
       client_id: environment.googleClientId,
       redirect_uri: environment.googleRedirectUri,
@@ -246,6 +258,11 @@ export class LoginComponent implements OnInit {
     // waits until Google has confirmed it (or a short timeout passes).
     this.ads.trackSignInClick(() => this.redirectTo(url));
     this.oauthReady = this.prepareOAuthFlow();
+  }
+
+  /** True only when the sign-up form is showing and its checkbox is ticked. */
+  private wantsMarketing(): boolean {
+    return this.isSignupMode && this.marketingConsent;
   }
 
   private async prepareOAuthFlow(): Promise<void> {
@@ -270,7 +287,7 @@ export class LoginComponent implements OnInit {
     }
     this.submitting = true;
     const request = this.isSignupMode
-      ? this.authService.signup(this.email.trim(), this.name.trim(), this.password)
+      ? this.authService.signup(this.email.trim(), this.name.trim(), this.password, this.wantsMarketing())
       : this.authService.loginWithPassword(this.email.trim(), this.password);
     request.subscribe({
       next: () => {

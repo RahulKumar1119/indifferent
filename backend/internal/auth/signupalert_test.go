@@ -52,7 +52,7 @@ func googleSignInAlerting(t *testing.T, store *memoryDB, a *SignupAlerter, googl
 	cfg := testConfig()
 	cfg.Signups = a
 	svc := newGoogleAuthServiceWithURLs(cfg, store, &testHTTPClient{client: http.DefaultClient}, tokenURL, userURL)
-	_, err := svc.Authenticate(context.Background(), "code", "")
+	_, err := svc.Authenticate(context.Background(), "code", "", SignupOptions{})
 	return err
 }
 
@@ -130,7 +130,7 @@ func TestSignupAlert_NoneWhenTheProfileReadFails(t *testing.T) {
 	cfg := testConfig()
 	cfg.Signups = alerter(store, n)
 	svc := newGoogleAuthServiceWithURLs(cfg, store, &testHTTPClient{client: http.DefaultClient}, tokenURL, userURL)
-	svc.Authenticate(context.Background(), "code", "")
+	svc.Authenticate(context.Background(), "code", "", SignupOptions{})
 	if got := n.all(); len(got) != 0 {
 		t.Errorf("alerts = %+v, want none when the profile could not be read", got)
 	}

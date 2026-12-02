@@ -20,6 +20,7 @@ import (
 	dbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/models"
 )
 
@@ -75,7 +76,11 @@ type GoogleAuthService interface {
 	// code, and Google refuses the code unless it matches the challenge the
 	// sign-in started with. That ties the code to the browser that began the
 	// flow, so a code obtained elsewhere cannot be redeemed here.
-	Authenticate(ctx context.Context, authCode, codeVerifier string) (*models.AuthTokens, error)
+	//
+	// opts are the sign-up form's choices. They are recorded only when this
+	// sign-in creates the account: a returning Google user, or a sign-in that
+	// opens an existing password account, keeps what it had.
+	Authenticate(ctx context.Context, authCode, codeVerifier string, opts SignupOptions) (*models.AuthTokens, error)
 }
 
 // ValidCodeVerifier reports whether v is a well-formed PKCE code verifier:
@@ -141,7 +146,7 @@ func newGoogleAuthServiceWithURLs(cfg GoogleAuthConfig, db DynamoDBClient, httpC
 
 // Authenticate exchanges a Google authorization code for user info,
 // creates or updates the user in DynamoDB, and returns auth tokens.
-func (s *googleAuthService) Authenticate(ctx context.Context, authCode, codeVerifier string) (*models.AuthTokens, error) {
+func (s *googleAuthService) Authenticate(ctx context.Context, authCode, codeVerifier string, opts SignupOptions) (*models.AuthTokens, error) {
 	// Step 1: Exchange authorization code for Google access token
 	googleToken, err := s.exchangeCode(ctx, authCode, codeVerifier)
 	if err != nil {
@@ -158,7 +163,7 @@ func (s *googleAuthService) Authenticate(ctx context.Context, authCode, codeVeri
 	// results is usually the Google one, but a verified Google address that
 	// already belongs to an unconfirmed password account signs in to that
 	// account (see linkToPasswordAccount).
-	userID, linkedAtMs, err := s.upsertUser(ctx, userInfo)
+	userID, linkedAtMs, err := s.upsertUser(ctx, userInfo, opts)
 	if err != nil {
 		return nil, fmt.Errorf("upsert user: %w", err)
 	}
@@ -261,8 +266,10 @@ func (s *googleAuthService) fetchUserInfo(ctx context.Context, accessToken strin
 //
 // createdAt, theme and every other attribute on an existing profile are kept on
 // re-login: the item is read and written back with the Google fields updated.
-func (s *googleAuthService) upsertUser(ctx context.Context, user *GoogleUserInfo) (string, int64, error) {
-	now := time.Now().UTC().Format(time.RFC3339)
+// opts are applied only to a profile this call creates.
+func (s *googleAuthService) upsertUser(ctx context.Context, user *GoogleUserInfo, opts SignupOptions) (string, int64, error) {
+	nowTime := time.Now()
+	now := nowTime.UTC().Format(time.RFC3339)
 	item := map[string]dbtypes.AttributeValue{}
 	// isNew is true only when the read worked and found no profile: a failed
 	// read says nothing about whether the account exists, so it is never
@@ -321,6 +328,13 @@ func (s *googleAuthService) upsertUser(ctx context.Context, user *GoogleUserInfo
 	item["avatarUrl"] = &dbtypes.AttributeValueMemberS{Value: user.AvatarURL}
 	if user.VerifiedEmail {
 		item["emailVerified"] = &dbtypes.AttributeValueMemberBOOL{Value: true}
+	}
+	if isNew {
+		// Only a new account records the checkbox. A returning user's consent
+		// (or lack of it) is already on the item and is written back unchanged.
+		for k, v := range marketingprefs.SignupAttributes(opts.MarketingConsent, marketingprefs.SourceSignupGoogle, nowTime) {
+			item[k] = v
+		}
 	}
 	if _, err := s.db.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName: aws.String(s.config.UsersTable),
