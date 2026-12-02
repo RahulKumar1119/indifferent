@@ -183,3 +183,10 @@ func formatASSTime(seconds float64) string {
 	h := totalSecs / 3600
 	return fmt.Sprintf("%d:%02d:%02d.%02d", h, m, s, cs)
 }
+
+// EscapeASS is assEscape for other packages that write ASS events (the story
+// formats' overlay, #332).
+func EscapeASS(s string) string { return assEscape(s) }
+
+// ASSTime is formatASSTime for other packages: seconds as "H:MM:SS.cc".
+func ASSTime(seconds float64) string { return formatASSTime(seconds) }

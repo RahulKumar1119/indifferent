@@ -607,9 +607,9 @@ func storyVideoRetryAfter(oldest storyVideoBrief, now time.Time) time.Duration {
 
 // storyFormatsRenderable says whether the renderer can draw the verbatim
 // formats (#332): the post card, the speakers' captions and the chat bubbles.
-// It is false until that part ships, so such a plan is never rendered as if
-// it were a story.
-const storyFormatsRenderable = false
+// It can be set false again to stop new videos in those formats without
+// switching the formats off.
+const storyFormatsRenderable = true
 
 // storyVideoPlanProblem maps a refusal of storyjob.NewFromPlan to a response. The
 // messages come from our own code and say what to change.

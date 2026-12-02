@@ -56,12 +56,15 @@ func ToItem(j Job) (map[string]types.AttributeValue, error) {
 	set("voice", j.Voice)
 	set("format", j.Format)
 	set("title", j.Title)
-	if len(j.Voices) > 0 {
-		voices, err := json.Marshal(j.Voices)
-		if err != nil {
-			return nil, fmt.Errorf("voices: %w", err)
+	for name, list := range map[string][]string{"voices": j.Voices, "speakers": j.Speakers} {
+		if len(list) == 0 {
+			continue
 		}
-		item["voices"] = &types.AttributeValueMemberS{Value: string(voices)}
+		b, err := json.Marshal(list)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		item[name] = &types.AttributeValueMemberS{Value: string(b)}
 	}
 	item["caption"] = &types.AttributeValueMemberS{Value: string(caption)}
 	item["scenes"] = &types.AttributeValueMemberS{Value: string(scenes)}
@@ -124,9 +127,11 @@ func FromItem(item map[string]types.AttributeValue) (Job, error) {
 			return Job{}, fmt.Errorf("scenes are unreadable: %w", err)
 		}
 	}
-	if raw := str("voices"); raw != "" {
-		if err := json.Unmarshal([]byte(raw), &j.Voices); err != nil {
-			return Job{}, fmt.Errorf("voices are unreadable: %w", err)
+	for name, dst := range map[string]*[]string{"voices": &j.Voices, "speakers": &j.Speakers} {
+		if raw := str(name); raw != "" {
+			if err := json.Unmarshal([]byte(raw), dst); err != nil {
+				return Job{}, fmt.Errorf("%s are unreadable: %w", name, err)
+			}
 		}
 	}
 	if raw := str("caption"); raw != "" {

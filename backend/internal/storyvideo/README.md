@@ -140,3 +140,29 @@ and cut clips, narration present with a pause between scenes, captions
 present only at their words and in the chosen place, Hindi glyphs drawn, and
 landscape shown whole where portrait is cropped. Those renders take about
 100 seconds; `-short` skips them. They are skipped if FFmpeg is not installed.
+
+## Story formats (#332)
+
+A post, a dialogue or a chat has one background for the whole video and draws
+on top of it (`BuildFormatArgs`, `BuildOverlay`):
+
+- **Post**: a neutral white card with a grey avatar, "Anonymous", "Story" and
+  the title, while the title is read. No site's name, logo or colours.
+- **Dialogue**: a coloured tag with the speaker's name above the captions, one
+  colour per speaker.
+- **Chat**: a header with the other person's name, then message bubbles that
+  fill up from the bottom and scroll older ones away. The next speaker's typing
+  bubble shows for 0.7 s before each message. A pop plays when a message lands
+  and light clicks while the typing bubble shows (`ChatCues`); both are
+  synthesised in code, so there is no recorded sound to license. A chat has no
+  captions: its text is in the bubbles.
+
+All of it is one ASS file drawn by libass, as the captions are, so text is
+shaped the same way (Hindi included). Boxes are sized from the text, measured
+with the Go fonts. Those fonts ship inside the binary and are written to a
+`fonts` directory that libass is given (`fontsdir`), so the font measured is the
+font drawn. A letter the Go fonts lack, such as Devanagari in a Hindi post
+title, falls back to a system font in libass and is measured at a conservative
+0.7 of the font size, so the card is a little wider than needed rather than too
+narrow. The background is dimmed slightly (`BackgroundDim`) so the drawings
+stand out from any clip.
