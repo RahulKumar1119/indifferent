@@ -179,7 +179,7 @@ describe('StoryPlanPageComponent', () => {
       service.create.and.returnValue(of(planRecord({ planId: 'abc-123' })));
       await write(`  ${STORY}  `);
       await submit();
-      expect(service.create).toHaveBeenCalledOnceWith(STORY);
+      expect(service.create).toHaveBeenCalledOnceWith(STORY, 'story', '');
       expect(navigate).toHaveBeenCalledOnceWith(['/story', 'abc-123']);
     });
 

@@ -20,6 +20,7 @@ import { Subscription, timer } from 'rxjs';
 import { switchMap } from 'rxjs/operators';
 import { StoryPlanProblem } from './story-plan-problem';
 import { StoryProblemComponent } from './story-problem.component';
+import { StoryFormat } from './story-plan.models';
 import { StoryVideoOptionsComponent, VideoOptions } from './story-video-options.component';
 import { CaptionPreference } from '../../shared/caption-preference.service';
 import { captionPayload, withSavedStyle } from '../../shared/caption-style';
@@ -256,7 +257,9 @@ const DANGER = 'ui-btn ui-btn--danger';
             class="wide"
             [language]="language()"
             [voices]="voices()"
-            [value]="options()"
+            [value]="optionsWithVoices()"
+            [speakers]="speakers()"
+            [captions]="format() !== 'chat'"
             [disabled]="making()"
             (valueChange)="options.set($event)"
           />
@@ -418,6 +421,10 @@ export class StoryVideoPanelComponent implements OnDestroy {
   readonly language = input.required<string>();
   /** How many scenes the plan has, for "3 of 8 pictures done". 0 hides the count. */
   readonly sceneCount = input(0);
+  /** The plan's format (#332). A dialogue or a chat has two speakers with a voice each. */
+  readonly format = input<StoryFormat>('story');
+  /** The speakers' names, in speaker order; empty when there are none. */
+  readonly speakers = input<string[]>([]);
   /** Why a video cannot be made from this plan right now; empty when it can. */
   readonly blocker = input('');
   /** Milliseconds between checks on a video being made. */
@@ -429,6 +436,8 @@ export class StoryVideoPanelComponent implements OnDestroy {
   readonly goToScene = output<number>();
   /** The voice chosen for the video, so the scene previews use the same one (#326). */
   readonly voiceChange = output<string>();
+  /** The speakers' voices, so each line is previewed in its own voice (#332). */
+  readonly voicesChange = output<string[]>();
 
   protected readonly primary = PRIMARY;
   protected readonly secondary = SECONDARY;
@@ -533,6 +542,10 @@ export class StoryVideoPanelComponent implements OnDestroy {
       const voice = this.options().voice;
       untracked(() => this.voiceChange.emit(voice));
     });
+    effect(() => {
+      const voices = this.speakerVoices();
+      untracked(() => this.voicesChange.emit(voices));
+    });
     // Ask once per finished video whether post copy is on, so a button is never
     // shown for a feature that is off.
     effect(() => {
@@ -609,6 +622,21 @@ export class StoryVideoPanelComponent implements OnDestroy {
       this.options.update((o) => ({ ...o, voice: voices[0] }));
     }
   }
+
+  /**
+   * The two speakers' voices: what was chosen, or the first two of the
+   * language, so the speakers start out sounding different. Empty without speakers.
+   */
+  protected readonly optionsWithVoices = computed(() => {
+    const voices = this.speakerVoices();
+    return voices.length ? { ...this.options(), voices } : this.options();
+  });
+  protected readonly speakerVoices = computed(() => {
+    if (this.speakers().length !== 2) return [];
+    const voices = this.voices();
+    const chosen = this.options().voices;
+    return [0, 1].map((i) => (chosen?.[i] && voices.includes(chosen[i]) ? chosen[i] : (voices[i] ?? voices[0] ?? '')));
+  });
 
   /** A retry starts from what the last attempt used. */
   private rememberChoices(v: StoryVideo): void {
@@ -695,8 +723,12 @@ export class StoryVideoPanelComponent implements OnDestroy {
     this.actionProblem.set(null);
     this.making.set(true);
     const { voice, caption } = this.options();
+    const voices = this.speakerVoices();
+    const request = voices.length
+      ? { planId: this.planId(), revision: this.revision(), voice: voices[0], voices, caption: captionPayload(caption) }
+      : { planId: this.planId(), revision: this.revision(), voice, caption: captionPayload(caption) };
     this.requests.push(
-      this.service.create({ planId: this.planId(), revision: this.revision(), voice, caption: captionPayload(caption) }).subscribe({
+      this.service.create(request).subscribe({
         next: (v) => {
           this.captionPref.save(caption);
           this.making.set(false);
