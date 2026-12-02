@@ -81,6 +81,7 @@ export class SiteFooterComponent {
   readonly learn: FooterLink[] = [
     { label: 'Journal', path: '/blog' },
     { label: 'Help and FAQ', path: '/help' },
+    { label: "What's new", path: '/whats-new' },
     { label: 'Quiz file format guide', path: '/blog/quiz-file-format-guide' },
   ];
 

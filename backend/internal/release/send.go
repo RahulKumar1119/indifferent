@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -32,8 +33,8 @@ func EmailFor(a Announcement, base string) emaillayout.Email {
 		Preheader: truncate(a.Content.Summary, 110),
 		Heading:   a.Content.Title,
 		Items:     items,
-		CTALabel:  "Open Indifferent",
-		CTAURL:    base + "/dashboard",
+		CTALabel:  "Read the release notes",
+		CTAURL:    base + "/whats-new/" + url.PathEscape(a.Version),
 	}
 	if a.Content.Summary != "" {
 		e.Intro = []string{a.Content.Summary}

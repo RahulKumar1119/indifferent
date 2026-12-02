@@ -19,7 +19,7 @@ const STATUS_LABEL: Record<string, string> = {
   approved: 'Approved, not sent',
   sending: 'Sending',
   sent: 'Sent',
-  skipped: 'Not emailed',
+  skipped: 'Not announced',
 };
 
 /**
@@ -123,9 +123,10 @@ const STATUS_LABEL: Record<string, string> = {
                         <button type="button" class="ui-btn ui-btn--primary" [disabled]="busy() || dirty()" (click)="send(a)" data-testid="send">Send to everyone who opted in</button>
                       }
                       @if (a.status === 'draft' || a.status === 'approved') {
-                        <button type="button" class="ui-btn ui-btn--quiet" [disabled]="busy()" (click)="skip(a)" data-testid="skip">Do not email this release</button>
+                        <button type="button" class="ui-btn ui-btn--quiet" [disabled]="busy()" (click)="skip(a)" data-testid="skip">Do not announce this release</button>
                       }
                     </div>
+                    <p class="note">Once approved, it shows on <a href="/whats-new" target="_blank" rel="noopener">What's new</a> for everyone, emailed or not.</p>
                     @if (dirty()) {
                       <p class="note" data-testid="unsaved">Save your changes before you preview or approve them.</p>
                     }
@@ -244,7 +245,7 @@ export class AnnouncementsComponent implements OnInit {
   }
 
   skip(a: Announcement): void {
-    if (!this.confirm('Never email this release? It stays in the list.')) return;
+    if (!this.confirm('Never announce this release, by email or on What\'s new? It stays in this list.')) return;
     this.run(this.service.skip(a));
   }
 

@@ -152,6 +152,15 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    // What's New (#370): approved release notes, for everyone.
+    path: 'whats-new',
+    loadComponent: () => import('./pages/whats-new/whats-new.component').then((m) => m.WhatsNewComponent),
+  },
+  {
+    path: 'whats-new/:version',
+    loadComponent: () => import('./pages/whats-new/whats-new.component').then((m) => m.WhatsNewComponent),
+  },
+  {
     // Release announcements (#370). The API decides who is an admin.
     path: 'admin/announcements',
     loadComponent: () =>

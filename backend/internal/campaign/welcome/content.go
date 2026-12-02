@@ -145,8 +145,8 @@ func emails(base string) []email {
 			Outro: []string{
 				"And the question: what would make Indifferent more useful to you? Reply to this email. It goes to the person who builds the product, and every reply is read.",
 			},
-			CTALabel: "Open Indifferent",
-			CTAURL:   base + "/dashboard",
+			CTALabel: "See everything that is new",
+			CTAURL:   base + "/whats-new",
 		},
 	}
 }
