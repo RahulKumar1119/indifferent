@@ -2,6 +2,7 @@ import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
 import { AccountNavComponent } from '../account/account-nav.component';
+import { MarketingSettingsComponent } from './marketing-settings.component';
 import { CookieConsentService } from '../../core/consent/consent.service';
 import { ThemeService } from '../../core/services/theme.service';
 import {
@@ -23,7 +24,7 @@ interface NotificationRow {
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [NavbarComponent, AccountNavComponent],
+  imports: [NavbarComponent, AccountNavComponent, MarketingSettingsComponent],
   styles: [`
     :host { display: block; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-sm) 0; }
@@ -142,6 +143,8 @@ interface NotificationRow {
             }
           }
         </section>
+
+        <app-marketing-settings />
       </main>
     </div>
   `,

@@ -19,7 +19,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/rahul/indifferent/backend/internal/api"
 	"github.com/rahul/indifferent/backend/internal/auth"
+	"github.com/rahul/indifferent/backend/internal/campaign"
 	appconfig "github.com/rahul/indifferent/backend/internal/config"
+	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/narrator"
 	"github.com/rahul/indifferent/backend/internal/notifier"
 	"github.com/rahul/indifferent/backend/internal/shorts/rank"
@@ -247,8 +249,26 @@ func main() {
 		voiceSynth = narrator.NewPollyNarrationService(polly.NewFromConfig(awsCfg))
 		previewFiles = s3Client
 	}
+	// Promotional email (#370). UNSUBSCRIBE_SIGNING_KEY checks the signed links
+	// in those emails (the campaign worker signs them with the same key); unset,
+	// POST /unsubscribe answers 503 and the Settings switch still works. With
+	// MARKETING_TABLE set, an unsubscribe also cancels what was scheduled.
+	var unsubscribe *marketingprefs.Signer
+	if key := os.Getenv("UNSUBSCRIBE_SIGNING_KEY"); key != "" {
+		if unsubscribe, err = marketingprefs.NewSigner(key); err != nil {
+			log.Fatalf("UNSUBSCRIBE_SIGNING_KEY: %v", err)
+		}
+	}
+	var campaigns *campaign.Store
+	if t := os.Getenv("MARKETING_TABLE"); t != "" {
+		campaigns = &campaign.Store{DB: dbClient, Table: t}
+	}
+
 	// Create API handler
 	handler := &api.APIHandler{
+		Unsubscribe:           unsubscribe,
+		Campaigns:             campaigns,
+		CampaignMetrics:       campaign.NewMetrics(os.Stdout),
 		VoiceSynth:            voiceSynth,
 		PreviewFiles:          previewFiles,
 		AuthService:           authService,

@@ -8,6 +8,11 @@
 //	off        (default, and any unknown value) sends nothing
 //	allowlist  sends only to CAMPAIGN_TEST_RECIPIENTS (comma-separated)
 //	live       sends to everyone who opted in
+//
+// Every email carries a signed unsubscribe link (UNSUBSCRIBE_SIGNING_KEY, the
+// same key the API checks links with). Outside mode off the worker refuses to
+// start without a valid key, so a missing setting shows as a Lambda error and
+// leaves the scheduled messages untouched.
 package main
 
 import (
@@ -23,12 +28,17 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 
 	"github.com/rahul/indifferent/backend/internal/campaign"
+	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/notifier"
 )
 
 const (
 	defaultFrom    = "Indifferent <hello@indifferent.fun>"
 	defaultReplyTo = "support@indifferent.fun"
+	// The page the link in the email opens, and the API address mail clients
+	// POST to for one-click unsubscribe.
+	defaultUnsubscribePage = "https://indifferent.fun/unsubscribe"
+	defaultOneClick        = "https://api.indifferent.fun/unsubscribe"
 )
 
 // templates are the campaign steps this build can send. None yet: the welcome
@@ -50,6 +60,13 @@ func main() {
 	allow := campaign.ParseAllowlist(os.Getenv("CAMPAIGN_TEST_RECIPIENTS"))
 	if mode == campaign.ModeAllowlist && len(allow) == 0 {
 		log.Printf("campaign mode=allowlist with no CAMPAIGN_TEST_RECIPIENTS: every message will be skipped")
+	}
+	signer, err := marketingprefs.NewSigner(os.Getenv("UNSUBSCRIBE_SIGNING_KEY"))
+	if err != nil {
+		if mode != campaign.ModeOff {
+			log.Fatalf("campaign mode=%s needs UNSUBSCRIBE_SIGNING_KEY: %v", mode, err)
+		}
+		signer = nil
 	}
 	// Only counts are logged, never the addresses.
 	log.Printf("campaign config mode=%s test_recipients=%d templates=%d", mode, len(allow), len(templates))
@@ -77,6 +94,10 @@ func main() {
 		Mode:         mode,
 		Allowlist:    allow,
 		SendInterval: sendInterval(os.Getenv("SEND_RATE_PER_SECOND")),
+
+		Unsubscribe:     signer,
+		UnsubscribePage: envOr("UNSUBSCRIBE_PAGE_URL", defaultUnsubscribePage),
+		OneClick:        envOr("UNSUBSCRIBE_ONE_CLICK_URL", defaultOneClick),
 	}
 	lambda.Start(w.Run)
 }

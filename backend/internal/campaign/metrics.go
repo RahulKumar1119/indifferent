@@ -26,13 +26,30 @@ const (
 	MetricFailed    = "Failed"
 	MetricSkipped   = "Skipped"
 	MetricRetried   = "Retried"
+	// MetricUnsubscribed counts people who withdrew consent, by Source.
+	MetricUnsubscribed = "Unsubscribed"
+	// MetricCancelled counts scheduled messages cancelled by an unsubscribe.
+	MetricCancelled = "Cancelled"
 )
 
 // Dimensions.
 const (
 	DimCampaign = "Campaign"
 	DimReason   = "Reason"
+	DimSource   = "Source"
 )
+
+// Where an unsubscribe came from (the Source dimension).
+const (
+	// SourceOneClick: the mail client's unsubscribe button (RFC 8058).
+	SourceOneClick = "one_click"
+	// SourceLink: the link in the email, then the button on our page.
+	SourceLink = "link"
+	// SourceSettings: the switch on the Settings page.
+	SourceSettings = "settings"
+)
+
+var knownSources = map[string]bool{SourceOneClick: true, SourceLink: true, SourceSettings: true}
 
 // Reasons a message did not go, or went back to wait. They are stored on the
 // message and used as a metric dimension, so the list is fixed.
@@ -58,6 +75,9 @@ const (
 	ReasonThrottled    = "throttled"
 	ReasonLookupFailed = "lookup_failed"
 
+	// Cancelled: the person unsubscribed.
+	ReasonUnsubscribed = "unsubscribed"
+
 	reasonOther = "other"
 )
 
@@ -66,7 +86,7 @@ var knownReasons = map[string]bool{
 	ReasonSuppressed: true, ReasonNotAllowlisted: true, ReasonTooLate: true,
 	ReasonNoTemplate: true, ReasonNoUnsubscribe: true, ReasonRenderFailed: true, ReasonRejected: true,
 	ReasonUnknownOutcome: true, ReasonOutOfAttempts: true,
-	ReasonThrottled: true, ReasonLookupFailed: true,
+	ReasonThrottled: true, ReasonLookupFailed: true, ReasonUnsubscribed: true,
 }
 
 func safeReason(r string) string {
@@ -140,6 +160,26 @@ func (m *Metrics) Retried(reason string) {
 		return
 	}
 	m.emit(MetricRetried, 1, DimReason, safeReason(reason))
+}
+
+// Unsubscribed counts one person who withdrew consent, by where they did it.
+func (m *Metrics) Unsubscribed(source string) {
+	if m == nil {
+		return
+	}
+	if !knownSources[source] {
+		source = reasonOther
+	}
+	m.emit(MetricUnsubscribed, 1, DimSource, source)
+}
+
+// Cancelled counts scheduled messages cancelled because the person
+// unsubscribed.
+func (m *Metrics) Cancelled(n int) {
+	if m == nil || n <= 0 {
+		return
+	}
+	m.emit(MetricCancelled, float64(n), DimReason, ReasonUnsubscribed)
 }
 
 // emit writes one metric, published both as a total and by its dimension.

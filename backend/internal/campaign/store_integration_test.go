@@ -255,6 +255,8 @@ func TestIntegration_ConcurrentWorkersSendEachMessageOnce(t *testing.T) {
 			Store: s, Users: u, UsersTable: "users", Mailer: mail, Suppression: suppression{},
 			Templates: Templates{TemplateKey("welcome", "day-0"): welcomeTemplate},
 			Mode:      ModeLive, Now: func() time.Time { return t0 }, SendInterval: -1,
+			Unsubscribe: testSigner(), UnsubscribePage: "https://indifferent.fun/unsubscribe",
+			OneClick: "https://api.indifferent.fun/unsubscribe",
 		}
 		wg.Add(1)
 		go func() {
@@ -280,6 +282,155 @@ func TestIntegration_ConcurrentWorkersSendEachMessageOnce(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		if m := mustGet(t, s, fmt.Sprintf("u%d", i), "day-0"); m.Status != StatusSent {
 			t.Errorf("u%d: %s", i, m.Status)
+		}
+	}
+}
+
+func TestIntegration_CancelPendingCancelsOnlyWhatHasNotGone(t *testing.T) {
+	ctx := context.Background()
+	s, _ := integrationStore(t)
+	if _, err := s.Schedule(ctx, "u1", "welcome", t0, welcomeSteps); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Schedule(ctx, "u2", "welcome", t0, welcomeSteps); err != nil {
+		t.Fatal(err)
+	}
+	// day-0 went already; day-1 is being sent right now.
+	day0, _, _ := s.Claim(ctx, mustGet(t, s, "u1", "day-0"), t0, time.Minute, "a")
+	if err := s.Finish(ctx, day0, StatusSent, "", "ses-1", t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Claim(ctx, mustGet(t, s, "u1", "day-1"), t0.Add(24*time.Hour), time.Minute, "b"); err != nil || !ok {
+		t.Fatalf("claim day-1 ok=%v err=%v", ok, err)
+	}
+
+	n, err := s.CancelPending(ctx, "u1", t0.Add(25*time.Hour))
+	if err != nil || n != 3 {
+		t.Fatalf("cancelled %d err=%v, want 3 (day-3, day-7, day-14)", n, err)
+	}
+	want := map[string]string{"day-0": StatusSent, "day-1": StatusSending, "day-3": StatusCancelled, "day-7": StatusCancelled, "day-14": StatusCancelled}
+	for step, status := range want {
+		if m := mustGet(t, s, "u1", step); m.Status != status {
+			t.Errorf("u1 %s: %s, want %s", step, m.Status, status)
+		}
+	}
+	if m := mustGet(t, s, "u2", "day-3"); m.Status != StatusPending {
+		t.Errorf("another person's message was touched: %+v", m)
+	}
+	// Cancelled messages leave the index, and cancelling again does nothing.
+	due, _ := s.Due(ctx, t0.Add(30*24*time.Hour), 50)
+	for _, m := range due {
+		if m.UserID == "u1" && m.Status == StatusPending {
+			t.Errorf("still due: %+v", m)
+		}
+	}
+	if n, err := s.CancelPending(ctx, "u1", t0.Add(26*time.Hour)); err != nil || n != 0 {
+		t.Errorf("second cancel %d %v", n, err)
+	}
+}
+
+// unsubscribingUsers is a profile table that unsubscribes the person at a
+// chosen moment: just as the worker reads their profile.
+type unsubscribingUsers struct {
+	*users
+	store  *Store
+	userID string
+	once   sync.Once
+}
+
+func (u *unsubscribingUsers) GetItem(ctx context.Context, in *dynamodb.GetItemInput, o ...func(*dynamodb.Options)) (*dynamodb.GetItemOutput, error) {
+	u.once.Do(func() {
+		// The person unsubscribes after the worker claimed the message and
+		// before it reads the profile: profile first, then the cancel, as the
+		// API does it.
+		u.profiles[u.userID]["marketingStatus"] = str("unsubscribed")
+		u.profiles[u.userID]["marketingConsent"] = &dbtypes.AttributeValueMemberBOOL{Value: false}
+		if _, err := u.store.CancelPending(ctx, u.userID, t0); err != nil {
+			panic(err)
+		}
+	})
+	return u.users.GetItem(ctx, in, o...)
+}
+
+func raceWorker(s *Store, u UsersAPI, mail *mailer) *Worker {
+	return &Worker{
+		Store: s, Users: u, UsersTable: "users", Mailer: mail, Suppression: suppression{},
+		Templates: Templates{TemplateKey("welcome", "day-0"): welcomeTemplate},
+		Mode:      ModeLive, Now: func() time.Time { return t0 }, SendInterval: -1,
+		Unsubscribe: testSigner(), UnsubscribePage: "https://indifferent.fun/unsubscribe",
+		OneClick: "https://api.indifferent.fun/unsubscribe",
+	}
+}
+
+func TestIntegration_UnsubscribeAfterTheClaimStillStopsTheEmail(t *testing.T) {
+	ctx := context.Background()
+	s, _ := integrationStore(t)
+	base := &users{profiles: map[string]map[string]dbtypes.AttributeValue{"u1": optedIn("a@example.com")}}
+	if _, err := s.Schedule(ctx, "u1", "welcome", t0, welcomeSteps); err != nil {
+		t.Fatal(err)
+	}
+	mail := &mailer{}
+	sum, err := raceWorker(s, &unsubscribingUsers{users: base, store: s, userID: "u1"}, mail).Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mail.sent) != 0 {
+		t.Fatalf("sent %d emails after the unsubscribe", len(mail.sent))
+	}
+	if sum.Skipped != 1 {
+		t.Errorf("summary %+v", sum)
+	}
+	if m := mustGet(t, s, "u1", "day-0"); m.Status != StatusSkipped {
+		t.Errorf("day-0 (claimed when they unsubscribed) is %s, want skipped", m.Status)
+	}
+	for _, step := range []string{"day-1", "day-3", "day-7", "day-14"} {
+		if m := mustGet(t, s, "u1", step); m.Status != StatusCancelled {
+			t.Errorf("%s is %s, want cancelled", step, m.Status)
+		}
+	}
+}
+
+func TestIntegration_UnsubscribeBeforeTheRunSendsNothingEvenIfTheCancelFailed(t *testing.T) {
+	ctx := context.Background()
+	s, _ := integrationStore(t)
+	p := optedIn("a@example.com")
+	p["marketingStatus"] = str("unsubscribed")
+	base := &users{profiles: map[string]map[string]dbtypes.AttributeValue{"u1": p}}
+	if _, err := s.Schedule(ctx, "u1", "welcome", t0, welcomeSteps[:1]); err != nil {
+		t.Fatal(err)
+	}
+	// No CancelPending: the profile alone must be enough.
+	mail := &mailer{}
+	if _, err := raceWorker(s, base, mail).Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(mail.sent) != 0 {
+		t.Error("sent to someone who had unsubscribed")
+	}
+}
+
+func TestIntegration_CancelAndWorkerRacingNeverSendAfterCancel(t *testing.T) {
+	ctx := context.Background()
+	for round := 0; round < 20; round++ {
+		s, _ := integrationStore(t)
+		base := &users{profiles: map[string]map[string]dbtypes.AttributeValue{"u1": optedIn("a@example.com")}}
+		if _, err := s.Schedule(ctx, "u1", "welcome", t0, welcomeSteps[:1]); err != nil {
+			t.Fatal(err)
+		}
+		mail := &mailer{}
+		var wg sync.WaitGroup
+		var cancelled int
+		wg.Add(2)
+		go func() { defer wg.Done(); _, _ = raceWorker(s, base, mail).Run(ctx) }()
+		go func() { defer wg.Done(); cancelled, _ = s.CancelPending(ctx, "u1", t0) }()
+		wg.Wait()
+		m := mustGet(t, s, "u1", "day-0")
+		// Exactly one of them won the message.
+		switch {
+		case cancelled == 1 && (len(mail.sent) != 0 || m.Status != StatusCancelled):
+			t.Fatalf("round %d: cancelled but sent=%d status=%s", round, len(mail.sent), m.Status)
+		case cancelled == 0 && (len(mail.sent) != 1 || m.Status != StatusSent):
+			t.Fatalf("round %d: not cancelled but sent=%d status=%s", round, len(mail.sent), m.Status)
 		}
 	}
 }

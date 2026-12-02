@@ -325,7 +325,7 @@ DynamoDB is single-table per concern, with composite `PK`/`SK` keys:
 
 | Table | Item | PK | SK | Notes |
 |---|---|---|---|---|
-| `indifferent-fun-users` | User profile | `USER#<userId>` | `PROFILE` | Email, display name, password hash, notification preferences, promotional email consent (`marketingConsent`, `marketingConsentAt`, `marketingConsentSource`, `marketingStatus`; opt-in only, absent means no) |
+| `indifferent-fun-users` | User profile | `USER#<userId>` | `PROFILE` | Email, display name, password hash, notification preferences, promotional email consent (`marketingConsent`, `marketingConsentAt`, `marketingConsentSource`, `marketingStatus`, `marketingUnsubscribedAt`; opt-in only, absent means no) |
 | `indifferent-fun-users` | Email lookup | `EMAIL#<email>` | `PROFILE` | Unique email index used at signup/login |
 | `indifferent-fun-sessions` | Refresh session | `SESSION#<tokenHash>` | `SESSION` | User ID, token family, `rotated` flag, `expiresAt` TTL |
 | `indifferent-fun-projects` | Quiz project | `USER#<userId>` | `PROJECT#<projectId>` | Design, voice, status, S3 keys, branding, watermark, linked shorts job IDs |
@@ -333,7 +333,7 @@ DynamoDB is single-table per concern, with composite `PK`/`SK` keys:
 | `indifferent-fun-projects` | Thumbnail set | `USER#<userId>` | `THUMBS#<jobId>` | Generation, stage, progress, three suggestions, selection |
 | `indifferent-fun-projects` | Story plan | `USER#<userId>` | `STORYPLAN#<planId>` | One item per planning attempt: status (`pending`, `ready`, `failed`), model, story length, detected script, error code, and the plan as JSON. The story text is never stored. `planId` is a UUIDv7, so the sort key orders by creation time |
 | `indifferent-fun-projects` | Story video | `USER#<userId>` | `STORYVIDEO#<jobId>` | Status and progress, the plan's scenes with the copied media and narration keys, language, voice, caption style, output key, and on failure an error code and the stage that failed. `jobId` is a UUIDv7, so the sort key orders by creation time |
-| `indifferent-fun-marketing` | Scheduled promotional email | `USER#<userId>` | `MSG#<campaign>#<step>` | One item per email to send: status (`pending`, `sending`, `sent`, `failed`, `skipped`), send time, attempts, reason, SES message id. The key makes scheduling idempotent. Messages still to do carry `dueShard`/`dueAt` and sit in the sparse `due-index`. Time to live on `expiresAt`, about 400 days. Created by `deploy/setup-campaigns.sh` |
+| `indifferent-fun-marketing` | Scheduled promotional email | `USER#<userId>` | `MSG#<campaign>#<step>` | One item per email to send: status (`pending`, `sending`, `sent`, `failed`, `skipped`, `cancelled`), send time, attempts, reason, SES message id. The key makes scheduling idempotent. Messages still to do carry `dueShard`/`dueAt` and sit in the sparse `due-index`. Time to live on `expiresAt`, about 400 days. Created by `deploy/setup-campaigns.sh` |
 | `indifferent-fun-stock-cache` | Stock search result | cache key | none | A 24 hour cache of stock-library searches that every container shares, with an epoch item that flushes it. Time to live on `expiresAt`. Created by `deploy/setup-stock-cache.sh` |
 
 S3 layout (`indifferent-fun-assets`):
@@ -368,7 +368,7 @@ Incomplete multipart uploads are aborted after 1 day. Objects under 128 KB never
 - Shorts history dashboard and per-job clip gallery
 - Channel branding: uploaded logo overlay and handle on renders
 - Email notifications on completion or failure, with per-user preferences
-- Promotional email, opt-in only (#370, in progress): an unchecked checkbox at sign-up records consent. `backend/internal/campaign` schedules each email as one DynamoDB item and a worker sends what is due. Each message is claimed with a conditional write, so it goes at most once. Consent, a confirmed address and the SES suppression list are checked again at send time. A throttle is retried with backoff (2, 4, 8, 16 minutes, five attempts), a permanent rejection is not retried, and an unknown outcome is never resent. Nothing goes without a one-click unsubscribe link. Counts go to CloudWatch (`Indifferent/Campaigns`: Scheduled, Sent, Failed, Skipped, Retried), and bounces and complaints come from the `indifferent-marketing` configuration set by campaign. Logs carry campaign, step and user id, never an address or a body. Sending is off until it is switched on
+- Promotional email, opt-in only (#370, in progress): an unchecked checkbox at sign-up records consent. `backend/internal/campaign` schedules each email as one DynamoDB item and a worker sends what is due. Each message is claimed with a conditional write, so it goes at most once. Consent, a confirmed address and the SES suppression list are checked again at send time. A throttle is retried with backoff (2, 4, 8, 16 minutes, five attempts), a permanent rejection is not retried, and an unknown outcome is never resent. Nothing goes without a signed unsubscribe link in both the text and the HTML part and a one-click `List-Unsubscribe` header. The link works without signing in and lasts as long as the signing key (`UNSUBSCRIBE_SIGNING_KEY`, an SSM SecureString shared by the worker and the API). Unsubscribing, from the link, a mail client's button or Settings, sets the profile to unsubscribed first and then cancels what was scheduled, so a message claimed at that moment still sees the profile and is skipped. Job notifications are not affected. Counts go to CloudWatch (`Indifferent/Campaigns`: Scheduled, Sent, Failed, Skipped, Retried, Unsubscribed by source, Cancelled), and bounces and complaints come from the `indifferent-marketing` configuration set by campaign. Logs carry campaign, step and user id, never an address or a body. Sending is off until it is switched on
 - Glacier-aware downloads: archived videos return `202` and trigger a restore instead of a broken link
 - Failure classification for shorts jobs (`failedStage`, `errorCode`) so the UI can offer a safe retry
 - Light/dark theme toggle and PWA support
@@ -686,7 +686,7 @@ All `/projects`, `/settings` and `/shorts` routes require `Authorization: Bearer
 | Method | Path | Description |
 |---|---|---|
 | POST | `/auth/google/callback` | Exchange a Google OAuth code for tokens |
-| POST | `/auth/signup` | Register with email + password |
+| POST | `/auth/signup` | Register with email + password. Optional `marketingConsent` (boolean, default false) |
 | POST | `/auth/login` | Sign in with email + password |
 | POST | `/auth/refresh` | Rotate the refresh token and issue a new access token |
 | POST | `/auth/logout` | Invalidate the current session |
@@ -698,6 +698,15 @@ All `/projects`, `/settings` and `/shorts` routes require `Authorization: Bearer
 |---|---|---|
 | GET | `/settings/notifications` | Read notification preferences |
 | PUT | `/settings/notifications` | Update notification preferences |
+| GET | `/settings/marketing` | Whether promotional email is on (`subscribed`) and whether the address is confirmed |
+| PUT | `/settings/marketing` | `{"subscribed": true\|false}`. On records consent from Settings; off unsubscribes and cancels scheduled promotional email |
+
+### Unsubscribe (no sign-in)
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/unsubscribe` | Withdraws promotional email consent for the account a signed token names, and cancels what was scheduled. One-click from a mail client (RFC 8058): token in `?t=`, body `List-Unsubscribe=One-Click`. From the `/unsubscribe` page: JSON `{"token": "..."}`. `400` for a token that is not ours, `503` until `UNSUBSCRIBE_SIGNING_KEY` is set |
+| GET | `/unsubscribe` | Redirects to the `/unsubscribe` page, which asks first. A GET never unsubscribes, because mail scanners open links by themselves |
 
 ### Projects (quiz films)
 

@@ -9,6 +9,12 @@ export const routes: Routes = [
   { path: 'login', component: LoginComponent },
   { path: 'auth/callback', component: AuthCallbackComponent },
   { path: 'verify-email', component: VerifyEmailComponent },
+  // The unsubscribe link in promotional email (#370). No sign-in.
+  {
+    path: 'unsubscribe',
+    loadComponent: () =>
+      import('./pages/unsubscribe/unsubscribe.component').then((m) => m.UnsubscribeComponent),
+  },
   {
     path: 'dashboard',
     loadComponent: () =>

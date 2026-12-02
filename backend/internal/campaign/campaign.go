@@ -20,8 +20,9 @@
 // # Lifecycle
 //
 //	pending ──claim──▶ sending ──▶ sent | failed | skipped
-//	   ▲                  │
-//	   └──── retry ───────┘   (throttled or a lookup failed; nothing was sent)
+//	   ▲  │               │
+//	   │  └──▶ cancelled  │       (the person unsubscribed)
+//	   └──── retry ───────┘       (throttled or a lookup failed; nothing was sent)
 //
 // A claim is a conditional write, so two runs can never send the same message.
 // A claim carries a lease: if the run dies after claiming, the next run finds
@@ -44,6 +45,8 @@ const (
 	StatusSent    = "sent"
 	StatusFailed  = "failed"
 	StatusSkipped = "skipped"
+	// StatusCancelled: the person unsubscribed before the message went.
+	StatusCancelled = "cancelled"
 )
 
 // Attribute names on a message item.

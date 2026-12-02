@@ -234,6 +234,56 @@ func (s *Store) ExpireLease(ctx context.Context, m Message, now time.Time) (bool
 	return err == nil, err
 }
 
+// CancelPending cancels every pending message of one person (they
+// unsubscribed) and returns how many it cancelled. A message already claimed
+// by a run is left to that run, which reads the profile after claiming and so
+// sees the unsubscribe; a message claimed between the read here and the write
+// is refused by the write's condition and handled the same way.
+func (s *Store) CancelPending(ctx context.Context, userID string, now time.Time) (int, error) {
+	if userID == "" {
+		return 0, errors.New("userID is required")
+	}
+	cancelled := 0
+	var start map[string]dbtypes.AttributeValue
+	for {
+		res, err := s.DB.Query(ctx, &dynamodb.QueryInput{
+			TableName:              aws.String(s.Table),
+			KeyConditionExpression: aws.String("PK = :pk AND begins_with(SK, :msg)"),
+			FilterExpression:       aws.String("#status = :pending"),
+			ExpressionAttributeNames: map[string]string{
+				"#status": attrStatus,
+			},
+			ExpressionAttributeValues: map[string]dbtypes.AttributeValue{
+				":pk":      str(userPK(userID)),
+				":msg":     str("MSG#"),
+				":pending": str(StatusPending),
+			},
+			ConsistentRead:    aws.Bool(true),
+			ExclusiveStartKey: start,
+		})
+		if err != nil {
+			return cancelled, fmt.Errorf("list pending messages: %w", err)
+		}
+		for _, item := range res.Items {
+			m, err := decode(item)
+			if err != nil {
+				return cancelled, err
+			}
+			ok, err := s.Drop(ctx, m, StatusCancelled, ReasonUnsubscribed, now)
+			if err != nil {
+				return cancelled, err
+			}
+			if ok {
+				cancelled++
+			}
+		}
+		if len(res.LastEvaluatedKey) == 0 {
+			return cancelled, nil
+		}
+		start = res.LastEvaluatedKey
+	}
+}
+
 // Get reads one message (consistent read). It returns false when there is none.
 func (s *Store) Get(ctx context.Context, userID, campaign, step string) (Message, bool, error) {
 	res, err := s.DB.GetItem(ctx, &dynamodb.GetItemInput{
