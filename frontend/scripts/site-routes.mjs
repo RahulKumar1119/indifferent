@@ -49,6 +49,7 @@ export const INDEXED_ROUTES = [
   '/tools/add-watermark',
   '/tools/infographic-maker',
   '/tools/merge-video',
+  '/tools/video-to-gif',
   '/shorts-maker',
   '/features/ai-shorts',
   '/features/txt-to-video-quiz',
@@ -56,6 +57,7 @@ export const INDEXED_ROUTES = [
   '/features/story-video',
   '/features/infographic-maker',
   '/features/merge-video',
+  '/features/video-to-gif',
   '/blog',
 ];
 

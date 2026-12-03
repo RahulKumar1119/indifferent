@@ -28,17 +28,18 @@ describe('TermsComponent', () => {
     expect(page.textContent).not.toContain('January 2025');
   });
 
-  it('describes all six tools, not only the quiz generator', () => {
+  it('describes all seven tools, not only the quiz generator', () => {
     const text = render().textContent!;
 
-    expect(text).toContain('Indifferent offers six tools');
+    expect(text).toContain('Indifferent offers seven tools');
     expect(text).toContain('the AI Shorts generator');
     expect(text).toContain('the TXT to quiz video generator');
     expect(text).toContain('the Story to video generator');
     expect(text).toContain('a watermark tool that runs in your browser');
     expect(text).toContain('an infographic maker that also runs in your browser');
     expect(text).toContain('a merge video tool that joins videos and photos in your browser');
-    expect(text).toContain('The watermark tool, the infographic maker and the merge video tool need no account');
+    expect(text).toContain('a video to GIF tool that turns part of a video into an animated GIF in your browser');
+    expect(text).toContain('The watermark tool, the infographic maker, the merge video tool and the video to GIF tool need no account');
     expect(text).toContain('in beta and free to use');
   });
 

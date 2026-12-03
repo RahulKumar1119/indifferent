@@ -71,6 +71,7 @@ import { CookieConsentService } from '../../core/consent/consent.service';
               <li><a routerLink="/features/watermark" class="foot-link">Watermark tool</a></li>
               <li><a routerLink="/features/infographic-maker" class="foot-link">Infographic maker</a></li>
               <li><a routerLink="/features/merge-video" class="foot-link">Merge videos</a></li>
+              <li><a routerLink="/features/video-to-gif" class="foot-link">Video to GIF</a></li>
               <li><a routerLink="/features/ai-shorts" class="foot-link">AI Shorts generator</a></li>
               <li><a routerLink="/features/story-video" class="foot-link">Story to video</a></li>
               <li><a routerLink="/features/txt-to-video-quiz" class="foot-link">TXT to quiz video</a></li>

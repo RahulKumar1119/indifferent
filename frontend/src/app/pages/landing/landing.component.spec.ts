@@ -235,7 +235,7 @@ describe('LandingComponent positioning', () => {
     const starter = hero.querySelector('nav[aria-label="Start a video"]')!;
     const hrefs = Array.from(starter.querySelectorAll('a.start')).map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual(['/story', '/projects/new', '/shorts']);
-    for (const href of ['/tools/add-watermark', '/tools/infographic-maker', '/tools/merge-video']) {
+    for (const href of ['/tools/add-watermark', '/tools/infographic-maker', '/tools/merge-video', '/tools/video-to-gif']) {
       expect(starter.querySelector(`a[href="${href}"]`)).withContext(href).not.toBeNull();
     }
     expect(hero.querySelector('form, input, textarea')).toBeNull();
@@ -249,13 +249,14 @@ describe('LandingComponent positioning', () => {
     expect(page.querySelector('main')!.firstElementChild).toBe(demo);
   });
 
-  it('shows the three browser tools with their real screenshots', () => {
+  it('shows the four browser tools with their real screenshots', () => {
     const tools = render().querySelector('#browser-tools')!;
     const srcs = Array.from(tools.querySelectorAll('img')).map((i) => i.getAttribute('src'));
-    expect(srcs).toEqual(['/screenshots/tools-watermark.webp', '/screenshots/tools-infographic.webp', '/screenshots/tools-merge-video.webp']);
+    expect(srcs).toEqual(['/screenshots/tools-watermark.webp', '/screenshots/tools-infographic.webp', '/screenshots/tools-merge-video.webp', '/screenshots/tools-video-to-gif.webp']);
     for (const img of Array.from(tools.querySelectorAll('img'))) expect(img.getAttribute('alt')!.length).withContext(img.src).toBeGreaterThan(30);
     expect(tools.textContent).toContain(`${PRODUCT_FACTS.infographic.templates} templates`);
     expect(tools.textContent).toContain(`Up to ${PRODUCT_FACTS.mergeVideo.maxFiles} files`);
+    expect(tools.textContent).toContain(`Up to ${PRODUCT_FACTS.videoToGif.maxSeconds} seconds and ${PRODUCT_FACTS.videoToGif.maxWidth} pixels wide`);
   });
 
   it('ends with one call to action into the story flow', () => {

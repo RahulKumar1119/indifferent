@@ -41,7 +41,7 @@ function fakeApi(req) {
   return json(req, 404, { code: 'NOT_FOUND' });
 }
 
-const publicRoutes = ['/', '/about', '/contact', '/help', '/pricing', '/privacy', '/terms', '/tools', '/tools/add-watermark', '/tools/infographic-maker', '/tools/merge-video', '/shorts-maker', '/features/ai-shorts', '/features/txt-to-video-quiz', '/features/watermark', '/features/story-video', '/features/infographic-maker', '/features/merge-video', '/blog', '/blog/podcast-to-youtube-shorts', '/blog/ai-narration-guide', '/login', '/signup'];
+const publicRoutes = ['/', '/about', '/contact', '/help', '/pricing', '/privacy', '/terms', '/tools', '/tools/add-watermark', '/tools/infographic-maker', '/tools/merge-video', '/tools/video-to-gif', '/shorts-maker', '/features/ai-shorts', '/features/txt-to-video-quiz', '/features/watermark', '/features/story-video', '/features/infographic-maker', '/features/merge-video', '/features/video-to-gif', '/blog', '/blog/podcast-to-youtube-shorts', '/blog/ai-narration-guide', '/login', '/signup'];
 const signedInRoutes = ['/new', '/projects', '/shorts', '/account', '/settings', '/profile', '/thumbnails', '/story'];
 
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
