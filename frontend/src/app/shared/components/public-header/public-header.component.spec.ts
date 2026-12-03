@@ -17,6 +17,7 @@ describe('PublicHeaderComponent', () => {
       '/features/watermark',
       '/features/infographic-maker',
       '/features/merge-video',
+      '/features/video-to-gif',
       '/features/ai-shorts',
       '/features/story-video',
       '/blog/quiz-videos-youtube',

@@ -273,10 +273,10 @@ Answer: C</code></pre>
         <section id="browser-tools" class="section scroll-mt-24" aria-labelledby="browser-heading">
           <div class="wrap">
             <div class="intro reveal" appReveal>
-              <h2 id="browser-heading" class="serif">Three tools that run in your browser.</h2>
+              <h2 id="browser-heading" class="serif">Four tools that run in your browser.</h2>
               <p class="body">Free, with no account. Your files never leave your device.</p>
             </div>
-            <ul class="cards three">
+            <ul class="cards four">
               <li>
                 <article class="card">
                   <img src="/screenshots/tools-watermark.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The watermark editor: a quiz slide with a text watermark in the preview, and the watermark settings beside it" />
@@ -331,6 +331,24 @@ Answer: C</code></pre>
                     <div class="card-foot">
                       <a routerLink="/tools/merge-video" class="ui-btn ui-btn--secondary">Open the merge tool</a>
                       <a routerLink="/features/merge-video" class="text-link" style="margin-left:var(--space-sm)">Details</a>
+                    </div>
+                  </div>
+                </article>
+              </li>
+              <li>
+                <article class="card">
+                  <img src="/screenshots/tools-video-to-gif.webp" width="1280" height="800" loading="lazy" decoding="async" alt="The video to GIF tool: a video with its start and end times, and the width, frame rate and speed settings" />
+                  <div class="card-body">
+                    <h3>Video to GIF</h3>
+                    <p class="card-text">Cut a few seconds from a video and turn them into an animated GIF.</p>
+                    <ul class="ticks">
+                      <li>Up to {{ gif.maxSeconds }} seconds and {{ gif.maxWidth }} pixels wide</li>
+                      <li>{{ gif.fps[0] }} to {{ gif.fps[gif.fps.length - 1] }} frames per second</li>
+                      <li>{{ gif.speeds[0] }} to {{ gif.speeds[gif.speeds.length - 1] }} speed</li>
+                    </ul>
+                    <div class="card-foot">
+                      <a routerLink="/tools/video-to-gif" class="ui-btn ui-btn--secondary">Open the GIF maker</a>
+                      <a routerLink="/features/video-to-gif" class="text-link" style="margin-left:var(--space-sm)">Details</a>
                     </div>
                   </div>
                 </article>
@@ -524,6 +542,7 @@ export class LandingComponent implements OnInit {
   ];
   protected readonly infographic = I;
   protected readonly merge = M;
+  protected readonly gif = PRODUCT_FACTS.videoToGif;
 
   useCases = [
     { icon: 'square-play', title: 'Shorts, Reels and TikTok creators', text: 'Cut a podcast, stream or interview into ranked vertical clips with captions burned in.', href: '/features/ai-shorts', cta: 'See AI Shorts' },

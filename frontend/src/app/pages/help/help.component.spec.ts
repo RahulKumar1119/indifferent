@@ -33,6 +33,7 @@ describe('HelpComponent', () => {
       'Free Watermark Tool',
       'Free Infographic Maker',
       'Free Video Merger',
+      'Free Video to GIF Converter',
       'Still stuck?',
     ]);
   });
@@ -42,7 +43,7 @@ describe('HelpComponent', () => {
     const questions = Array.from(page.querySelectorAll('summary')).map((s) => s.textContent?.trim());
 
     for (const f of GENERAL_FAQ) expect(questions).withContext(f.q).toContain(f.q);
-    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker', 'merge-video']) {
+    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker', 'merge-video', 'video-to-gif']) {
       for (const t of FEATURE_DATA[slug].troubleshooting) expect(questions).withContext(t.q).toContain(t.q);
     }
   });
@@ -50,7 +51,7 @@ describe('HelpComponent', () => {
   it('links each tool section to its full page', () => {
     const page = render();
 
-    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker', 'merge-video']) {
+    for (const slug of ['ai-shorts', 'txt-to-video-quiz', 'watermark', 'infographic-maker', 'merge-video', 'video-to-gif']) {
       expect(page.querySelector(`a[href="/features/${slug}"]`)).withContext(slug).not.toBeNull();
     }
   });
@@ -67,7 +68,7 @@ describe('HelpComponent', () => {
     const page = render();
 
     const jumps = Array.from(page.querySelectorAll('nav[aria-label="Sections"] a')).map((a) => a.getAttribute('href'));
-    expect(jumps).toEqual(['#general', '#ai-shorts', '#txt-to-video-quiz', '#watermark', '#infographic-maker', '#merge-video']);
+    expect(jumps).toEqual(['#general', '#ai-shorts', '#txt-to-video-quiz', '#watermark', '#infographic-maker', '#merge-video', '#video-to-gif']);
     for (const href of jumps) expect(page.querySelector(href!)).withContext(href!).not.toBeNull();
     expect(page.querySelector('a[href="mailto:support@indifferent.fun"]')).not.toBeNull();
   });

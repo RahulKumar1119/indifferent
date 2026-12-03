@@ -11,6 +11,7 @@ import { SiteFooterComponent } from '../../shared/components/site-footer/site-fo
 
 const I = PRODUCT_FACTS.infographic;
 const M = PRODUCT_FACTS.mergeVideo;
+const G = PRODUCT_FACTS.videoToGif;
 
 interface Tool {
   id: string;
@@ -74,14 +75,14 @@ interface Tool {
       <app-public-header />
       <header class="hero">
         <div class="wrap">
-          <h1>Seven tools, <em>one studio.</em></h1>
-          <p class="lead">Make infographics, quiz videos and shorts, turn a story into a video, join clips into one video, pick a thumbnail and watermark your files. The watermark tool, the infographic maker and the merge video tool are free and run in your browser with no account.</p>
+          <h1>Eight tools, <em>one studio.</em></h1>
+          <p class="lead">Make infographics, quiz videos and shorts, turn a story into a video, join clips into one video, turn a clip into a GIF, pick a thumbnail and watermark your files. The watermark tool, the infographic maker, the merge video tool and the video to GIF tool are free and run in your browser with no account.</p>
         </div>
       </header>
       <main id="main">
         <div class="wrap">
           <section class="demo" aria-labelledby="tools-demo-heading">
-            <h2 id="tools-demo-heading">See all seven tools in 74 seconds</h2>
+            <h2 id="tools-demo-heading">See seven of them in 74 seconds</h2>
             <p class="demo-text">A narrated tour of the studio, from quiz videos and AI Shorts to the watermark tool, infographic maker and video merger that run in your browser.</p>
             <div class="demo-player"><app-demo-video /></div>
           </section>
@@ -183,6 +184,18 @@ export class ToolsComponent implements OnInit {
       ctaLabel: 'Open the merge video tool',
     },
     {
+      id: 'gif',
+      icon: 'image',
+      title: 'Video to GIF',
+      text: 'Cut a few seconds from a video into an animated GIF. Files never leave your device.',
+      points: [`${G.videoFormats.join(', ')} video`, `Up to ${G.maxSeconds} seconds and ${G.maxWidth} pixels wide`, `${G.fps[0]} to ${G.fps[G.fps.length - 1]} frames per second, ${G.speeds[0]} to ${G.speeds[G.speeds.length - 1]} speed`],
+      image: { src: '/screenshots/tools-video-to-gif.webp', alt: 'The video to GIF tool: a video with its start and end times, and the width, frame rate and speed settings', w: 1280, h: 800 },
+      free: true,
+      infoLink: '/features/video-to-gif',
+      ctaLink: '/tools/video-to-gif',
+      ctaLabel: 'Open the GIF maker',
+    },
+    {
       id: 'quiz',
       icon: 'file-text',
       title: 'Quiz videos',
@@ -234,7 +247,7 @@ export class ToolsComponent implements OnInit {
 
   ngOnInit(): void {
     const url = 'https://indifferent.fun/tools/';
-    const description = 'Free creator tools: an in-browser infographic maker, video merger and image and video watermarking, plus TXT to quiz video, AI shorts, story to video and AI thumbnails.';
+    const description = 'Free creator tools: an in-browser infographic maker, video merger, video to GIF converter and image and video watermarking, plus TXT to quiz video, AI shorts, story to video and AI thumbnails.';
     this.title.setTitle('Free Creator Tools | Indifferent');
     this.meta.updateTag({ name: 'description', content: description });
     this.meta.updateTag({ property: 'og:title', content: 'Free Creator Tools | Indifferent' });

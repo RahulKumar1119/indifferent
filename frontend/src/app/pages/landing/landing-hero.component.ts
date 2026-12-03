@@ -67,6 +67,7 @@ import { LucideDynamicIcon } from '@lucide/angular';
               <a routerLink="/tools/add-watermark">Watermark</a>
               <a routerLink="/tools/infographic-maker">Infographic maker</a>
               <a routerLink="/tools/merge-video">Merge videos</a>
+              <a routerLink="/tools/video-to-gif">Video to GIF</a>
             </p>
           </nav>
 

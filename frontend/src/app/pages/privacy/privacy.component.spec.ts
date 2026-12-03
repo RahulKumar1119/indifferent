@@ -49,9 +49,9 @@ describe('PrivacyComponent', () => {
     ]);
   });
 
-  it('lists all six tools without a not-yet-available hedge on Story videos', () => {
+  it('lists all seven tools without a not-yet-available hedge on Story videos', () => {
     const text = render().textContent!;
-    expect(text).toContain('is six tools: the AI Shorts generator, the TXT to quiz video generator, the Story to video generator, a watermark tool, an infographic maker and a merge video tool');
+    expect(text).toContain('is seven tools: the AI Shorts generator, the TXT to quiz video generator, the Story to video generator, a watermark tool, an infographic maker, a merge video tool and a video to GIF tool');
     expect(text).not.toContain('being introduced');
     expect(text).not.toContain('may not be available to every account yet');
   });
@@ -203,7 +203,7 @@ describe('PrivacyComponent', () => {
   it('says the watermark tool keeps files in the browser, and what its one request is', () => {
     const text = render().textContent!;
 
-    expect(text).toContain('The watermark tool, the infographic maker and the merge video tool collect nothing');
+    expect(text).toContain('The watermark tool, the infographic maker, the merge video tool and the video to GIF tool collect nothing');
     expect(text).toContain('about 30 MB from the jsDelivr CDN');
     expect(text).toContain('That request does not include your file');
   });
@@ -212,7 +212,12 @@ describe('PrivacyComponent', () => {
     const text = render().textContent!;
     expect(text).toContain('Merge video tool: your videos, photos and music are joined inside your browser tab and are not uploaded');
     expect(text).toContain('refreshing the page starts over');
-    expect(text).toContain('jsDelivr: serves the video engine for the watermark tool and the merge video tool');
+    expect(text).toContain('jsDelivr: serves the video engine for the watermark tool, the merge video tool and the video to GIF tool');
+  });
+  it('says the video to GIF tool keeps the video in the browser, saves nothing, and what its one request is', () => {
+    const text = render().textContent!;
+    expect(text).toContain('Video to GIF tool: your video is read and made into a GIF inside your browser tab and is not uploaded');
+    expect(text).toContain('The first GIF downloads the same processing engine from the jsDelivr CDN. That request does not include your video.');
   });
 
   it('gives a contact address and opens external links safely', () => {

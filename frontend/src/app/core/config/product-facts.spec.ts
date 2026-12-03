@@ -6,6 +6,7 @@ import { LANGUAGES } from '../../pages/tools/infographic/languages';
 import { TEMPLATES } from '../../pages/tools/infographic/templates';
 import { THEMES } from '../../pages/tools/infographic/themes';
 import * as MERGE from '../../pages/tools/merge-video/merge-plan';
+import * as GIF from '../../pages/tools/video-to-gif/gif-plan';
 
 describe('product facts', () => {
   it('formats lists the way the pages read them', () => {
@@ -146,5 +147,21 @@ describe('infographic facts', () => {
     expect(M.crossfadeSeconds).toBe(MERGE.CROSSFADE_SECONDS);
     expect(M.musicFadeSeconds).toBe(MERGE.MUSIC_FADE_SECONDS);
     expect(M.shapes.map((s) => s.toLowerCase())).toEqual(MERGE.SHAPES.map((s) => s.toLowerCase()));
+  });
+});
+describe('video to GIF facts', () => {
+  const G = PRODUCT_FACTS.videoToGif as unknown as {
+    videoFormats: string[]; maxFileMb: number; maxSeconds: number; defaultSeconds: number; maxWidth: number; widths: number[]; fps: number[]; defaultFps: number; speeds: string[];
+  };
+  it("match the tool's own limits and options", () => {
+    expect(G.videoFormats.map((f) => f.toLowerCase())).toEqual([...GIF.GIF_EXTENSIONS]);
+    expect(G.maxFileMb * 1024 * 1024).toBe(GIF.GIF_MAX_FILE_BYTES);
+    expect(G.maxSeconds).toBe(GIF.GIF_MAX_SECONDS);
+    expect(G.defaultSeconds).toBe(GIF.GIF_DEFAULT_SECONDS);
+    expect(G.maxWidth).toBe(GIF.GIF_MAX_WIDTH);
+    expect(G.widths).toEqual([...GIF.GIF_WIDTHS]);
+    expect(G.fps).toEqual([...GIF.GIF_FPS]);
+    expect(G.defaultFps).toBe(GIF.GIF_DEFAULT_FPS);
+    expect(G.speeds).toEqual(GIF.GIF_SPEEDS.map((s) => GIF.speedLabel(s)));
   });
 });

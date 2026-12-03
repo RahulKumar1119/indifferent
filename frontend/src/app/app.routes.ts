@@ -193,6 +193,12 @@ export const routes: Routes = [
       import('./pages/tools/merge-video/merge-video.component').then((m) => m.MergeVideoComponent),
   },
   {
+    // Video to GIF (#379): free, no sign-in, made in the browser.
+    path: 'tools/video-to-gif',
+    loadComponent: () =>
+      import('./pages/tools/video-to-gif/video-to-gif.component').then((m) => m.VideoToGifComponent),
+  },
+  {
     path: 'tools/infographic-maker',
     loadComponent: () =>
       import('./pages/tools/infographic/infographic-maker.component').then((m) => m.InfographicMakerComponent),

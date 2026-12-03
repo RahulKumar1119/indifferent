@@ -85,6 +85,7 @@ export class PublicHeaderComponent {
         { label: 'Watermark tool', path: '/features/watermark', note: 'Draggable text and logo watermarks on images and video. Free, private, 100% in-browser.' },
         { label: 'Infographic maker', path: '/features/infographic-maker', note: 'Twenty templates, charts from your numbers, icons you can drag. PNG, JPG or PDF. Free, private, 100% in-browser.' },
         { label: 'Merge videos', path: '/features/merge-video', note: 'Join videos and photos into one MP4, with music and a crossfade. Free, private, 100% in-browser.' },
+        { label: 'Video to GIF', path: '/features/video-to-gif', note: 'Cut a few seconds from a video into an animated GIF. Choose the width, frame rate and speed. Free, private, 100% in-browser.' },
         { label: 'AI Shorts generator', path: '/features/ai-shorts', note: 'Turn a long video or audio file into ranked 9:16 vertical clips with burned-in captions. AI finds the most engaging moments automatically.' },
         { label: 'Story to video', path: '/features/story-video', note: 'Paste a short story and get a narrated 9:16 video. A model plans the scenes and matches stock footage, and you confirm every pick.' },
       ],

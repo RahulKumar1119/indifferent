@@ -95,6 +95,18 @@ export const PRODUCT_FACTS = {
     musicFadeSeconds: 1,
     videoExport: 'MP4 (H.264 video, AAC audio)',
   },
+  /** The browser-only video to GIF tool (#379). product-facts.spec.ts compares each value with the tool's own code. */
+  videoToGif: {
+    videoFormats: ['MP4', 'MOV', 'WebM', 'MKV', 'M4V'],
+    maxFileMb: 500,
+    maxSeconds: 20,
+    defaultSeconds: 5,
+    maxWidth: 720,
+    widths: [240, 320, 480, 720],
+    fps: [5, 8, 10, 12, 15],
+    defaultFps: 15,
+    speeds: ['0.5\u00d7', '1\u00d7', '1.5\u00d7', '2\u00d7'],
+  },
   pricing: 'Free during beta',
   /**
    * Per-account usage limits during the beta, as the API enforces them.

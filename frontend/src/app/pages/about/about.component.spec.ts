@@ -24,7 +24,7 @@ describe('AboutComponent', () => {
     expect(Array.from(page.querySelectorAll('h2')).map((h) => h.textContent?.trim())).toEqual([
       'See the studio at work',
       'Our mission',
-      'Six tools, one studio',
+      'Seven tools, one studio',
       'How a quiz film is made',
       'Quiz file formats',
       'Quiz film specifications',
@@ -34,7 +34,7 @@ describe('AboutComponent', () => {
       'Built with',
     ]);
 
-    expect(page.textContent).toContain('Indifferent is a small studio of six tools');
+    expect(page.textContent).toContain('Indifferent is a small studio of seven tools');
     expect(page.textContent).toContain(
       'A design sets the palette, type scale and layout together',
     );
@@ -51,7 +51,7 @@ describe('AboutComponent', () => {
     }
   });
 
-  it('introduces all six tools, each linked to its own page and quoting the shared product facts', () => {
+  it('introduces all seven tools, each linked to its own page and quoting the shared product facts', () => {
     const page = render();
     const section = page.querySelector('#tools-heading')!.closest('section')!;
     const hrefs = Array.from(section.querySelectorAll('a')).map((a) => a.getAttribute('href'));
@@ -62,6 +62,7 @@ describe('AboutComponent', () => {
       '/features/watermark',
       '/features/infographic-maker',
       '/features/merge-video',
+      '/features/video-to-gif',
     ]);
     const text = section.textContent!;
     const t = PRODUCT_FACTS.story;
@@ -73,6 +74,7 @@ describe('AboutComponent', () => {
     expect(text).toContain('nothing is uploaded');
     expect(text).toContain(`Pick one of ${PRODUCT_FACTS.infographic.templates} templates`);
     expect(text).toContain(`Join up to ${PRODUCT_FACTS.mergeVideo.maxFiles} videos and photos`);
+    expect(text).toContain(`Cut up to ${PRODUCT_FACTS.videoToGif.maxSeconds} seconds from a video into an animated GIF`);
   });
 
   it('does not describe the whole studio as a quiz tool, and uses no em dashes', () => {

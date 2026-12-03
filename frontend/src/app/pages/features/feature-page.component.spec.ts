@@ -31,8 +31,8 @@ describe('FeaturePageComponent', () => {
 
   const slugs = Object.keys(FEATURE_DATA);
 
-  it('has a page for each of the six tools', () => {
-    expect(slugs.sort()).toEqual(['ai-shorts', 'infographic-maker', 'merge-video', 'story-video', 'txt-to-video-quiz', 'watermark']);
+  it('has a page for each of the seven tools', () => {
+    expect(slugs.sort()).toEqual(['ai-shorts', 'infographic-maker', 'merge-video', 'story-video', 'txt-to-video-quiz', 'video-to-gif', 'watermark']);
   });
 
   for (const slug of slugs) {
@@ -160,6 +160,17 @@ describe('FeaturePageComponent', () => {
     expect(text).toContain('jsDelivr');
   });
 
+  it('Video to GIF page quotes the same facts as the tool and says nothing is uploaded', async () => {
+    const text = (await open('video-to-gif')).textContent!;
+    const g = PRODUCT_FACTS.videoToGif;
+    for (const f of [...g.videoFormats, ...g.speeds]) expect(text).withContext(f).toContain(f);
+    expect(text).toContain(`${g.videoFormats.join(', ')}, up to ${g.maxFileMb} MB`);
+    expect(text).toContain(`Up to ${g.maxSeconds} seconds, after the speed change`);
+    expect(text).toContain(`${g.widths.join(', ')} pixels`);
+    expect(text).toContain(`${g.fps.join(', ')} frames per second`);
+    expect(text).toContain('Nothing is uploaded');
+    expect(text).toContain('jsDelivr');
+  });
   it('keeps an unknown slug out of the index', async () => {
     await open('does-not-exist');
 

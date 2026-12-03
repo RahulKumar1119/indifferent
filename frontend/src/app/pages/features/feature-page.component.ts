@@ -52,6 +52,7 @@ const W = PRODUCT_FACTS.watermark;
 const T = PRODUCT_FACTS.story;
 const I = PRODUCT_FACTS.infographic;
 const M = PRODUCT_FACTS.mergeVideo;
+const G = PRODUCT_FACTS.videoToGif;
 
 /** Shared template for product feature pages; content comes from FEATURE_DATA. */
 export const FEATURE_DATA: Record<string, FeatureData> = {
@@ -382,6 +383,70 @@ export const FEATURE_DATA: Record<string, FeatureData> = {
     ],
     guides: ['landscape-to-vertical-video', 'mp4-vs-webm-formats'],
     reviewed: '2026-11-29',
+  },
+  'video-to-gif': {
+    slug: 'video-to-gif',
+    title: 'Free Video to GIF Converter',
+    hook: 'Cut a few seconds from a video and turn them into an animated GIF: free, private, in your browser.',
+    description:
+      `Open a ${joinOr(G.videoFormats)} video, choose where the GIF starts and ends, and pick its width, frame rate and speed. The GIF is made in your browser, so your video is never uploaded, and you can watch it on the page before you download it.`,
+    bullets: [
+      'Set the start and the end with sliders, by typing the time, or from the paused video',
+      `GIFs up to ${G.maxSeconds} seconds long, ${G.defaultSeconds} seconds selected to begin with`,
+      `Widths of ${joinOr(G.widths.map((w) => `${w}`))} pixels, never wider than the video`,
+      `${joinOr(G.fps.map((f) => `${f}`))} frames per second, ${G.defaultFps} by default`,
+      `Speeds of ${joinOr(G.speeds)}`,
+      'A palette chosen for each clip, so the colours stay close to the video, and a GIF that loops forever',
+    ],
+    steps: [
+      { title: 'Open a video', text: 'Drop in a video or choose one. It is read from your disk, never uploaded. The page shows its length, size and dimensions.' },
+      { title: 'Choose the part to keep', text: 'Move the start and end sliders, type the times, or pause the video and use the current time. Play the selection to check it.' },
+      { title: 'Pick the settings', text: 'Choose the width, the frame rate and the speed. The page shows the size, the length and the number of frames the GIF will have.' },
+      { title: 'Make it and download', text: 'Make the GIF and keep the tab open. A progress bar shows the time left, and Cancel stops it. Watch the GIF on the page, then download it.' },
+    ],
+    cta: 'Make a GIF now',
+    ctaLink: '/tools/video-to-gif',
+    specs: ['Free, no account', 'In-browser only', `Up to ${G.maxSeconds} seconds`, `Up to ${G.maxWidth} px wide`],
+    limits: [
+      { label: 'Video in', value: `${G.videoFormats.join(', ')}, up to ${G.maxFileMb} MB` },
+      { label: 'GIF length', value: `Up to ${G.maxSeconds} seconds, after the speed change` },
+      { label: 'Width', value: `${G.widths.join(', ')} pixels; the height follows the video's shape` },
+      { label: 'Frame rate', value: `${G.fps.join(', ')} frames per second` },
+      { label: 'Speed', value: G.speeds.join(', ') },
+      { label: 'GIF out', value: 'An animated GIF that loops forever, with no sound' },
+      { label: 'First GIF', value: 'Downloads a video engine of about 25 MB once, then reuses the cached copy' },
+      { label: 'Account', value: 'None needed' },
+    ],
+    handling:
+      'Nothing is uploaded. Your video is read and made into a GIF by FFmpeg compiled to WebAssembly, running in your browser tab. The one network request involved is the first GIF, which downloads the video engine from the jsDelivr CDN. That request carries no part of your video. Nothing is saved: refreshing the page starts over.',
+    troubleshooting: [
+      {
+        q: 'The GIF file is very large.',
+        a: 'A GIF stores every frame as a picture, so it grows quickly. A smaller width, a lower frame rate or a shorter clip makes a much smaller file. Halving the width usually makes the file about three times smaller or more.',
+      },
+      {
+        q: 'Making the GIF is slow.',
+        a: 'Every frame is read twice on your own device: once to choose the colours, once to draw the GIF. A long clip at 720 pixels can take a minute or more, longer on a phone. Keep the tab in front, close other tabs, or choose a smaller width or a lower frame rate.',
+      },
+      {
+        q: 'My video has no preview.',
+        a: 'Your browser cannot play this video, often an MKV or an older format. The page reads it with the video engine instead, so it can still be made into a GIF: type the start and end times.',
+      },
+      {
+        q: 'A file is not accepted.',
+        a: `The tool reads ${joinOr(G.videoFormats)} video up to ${G.maxFileMb} MB. A damaged file, or a format the video engine cannot read, shows a message. Convert it to MP4 with H.264 video and try again.`,
+      },
+      {
+        q: 'The page says the selection is too long.',
+        a: `A GIF can be up to ${G.maxSeconds} seconds long. At half speed it plays twice as long, so you can select up to ${G.maxSeconds / 2} seconds of video; at double speed, up to ${G.maxSeconds * 2}.`,
+      },
+      {
+        q: 'The colours look grainy or banded.',
+        a: 'A GIF can show only 256 colours at once. Smooth gradients and dark scenes show it most. A shorter clip with fewer scene changes gives the palette fewer colours to cover.',
+      },
+    ],
+    guides: ['mp4-vs-webm-formats'],
+    reviewed: '2026-12-03',
   },
   'txt-to-video-quiz': {
     slug: 'txt-to-video-quiz',

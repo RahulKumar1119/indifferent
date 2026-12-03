@@ -75,6 +75,15 @@ import { FORMAT_GUIDE_PATH, SAMPLE_FILE_PATH } from '../progress/failure-message
               <a routerLink="/tools/merge-video" class="ui-btn ui-btn--secondary cta">Open the merge video tool</a>
             </div>
           </section>
+          <section class="ui-card tool" aria-labelledby="t-gif" data-testid="tool-gif">
+            <img src="/screenshots/tools-video-to-gif.webp" alt="" width="1280" height="800" loading="lazy" />
+            <div class="body">
+              <p class="kind"><svg lucideIcon="image" [size]="16" aria-hidden="true"></svg>Free tool</p>
+              <h2 id="t-gif" class="ui-card-title">Video to GIF</h2>
+              <p class="ui-card-sub">Turn a few seconds of video into an animated GIF in your browser.</p>
+              <a routerLink="/tools/video-to-gif" class="ui-btn ui-btn--secondary cta">Open the GIF maker</a>
+            </div>
+          </section>
         </div>
       </main>
     </div>
