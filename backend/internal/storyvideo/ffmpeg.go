@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rahul/indifferent/backend/internal/audiomix"
 	"github.com/rahul/indifferent/backend/internal/models"
 	"github.com/rahul/indifferent/backend/internal/shorts/render"
 )
@@ -65,7 +66,11 @@ type Spec struct {
 	// for a video without captions.
 	CaptionsPath string
 	Caption      models.CaptionStyle
-	OutputPath   string
+	// Music is a background track to lay under the narration (#334), or nil
+	// for none. With none, the command is exactly what it was before music
+	// existed (testdata/golden_args.json).
+	Music      *audiomix.Bed
+	OutputPath string
 }
 
 // safeFilterPath admits only characters that mean nothing inside an FFmpeg
@@ -135,6 +140,9 @@ func BuildArgs(spec Spec) ([]string, error) {
 	for _, s := range spec.Scenes {
 		args = append(args, "-i", s.NarrationPath)
 	}
+	if spec.Music != nil {
+		args = append(args, spec.Music.InputArgs()...)
+	}
 
 	for i, s := range spec.Scenes {
 		graph = append(graph, sceneVideoFilter(i, s, spec.Timeline.Slots[i]))
@@ -163,7 +171,18 @@ func BuildArgs(spec Spec) ([]string, error) {
 		audio = append(audio, fmt.Sprintf("[a%d]", i))
 	}
 	// The picture is held a fade past the last narration; pad the sound to match.
-	graph = append(graph, fmt.Sprintf("%sconcat=n=%d:v=0:a=1,apad=whole_dur=%.3f[aout]", strings.Join(audio, ""), n, spec.Timeline.Total))
+	voice := "[aout]"
+	if spec.Music != nil {
+		voice = "[voice]"
+	}
+	graph = append(graph, fmt.Sprintf("%sconcat=n=%d:v=0:a=1,apad=whole_dur=%.3f%s", strings.Join(audio, ""), n, spec.Timeline.Total, voice))
+	if spec.Music != nil {
+		music, err := audiomix.Filters(*spec.Music, audiomix.Mix{Input: 2 * n, Voice: voice, Total: spec.Timeline.Total, Out: "[aout]"})
+		if err != nil {
+			return nil, err
+		}
+		graph = append(graph, music...)
+	}
 
 	args = append(args,
 		"-filter_complex", strings.Join(graph, ";"),

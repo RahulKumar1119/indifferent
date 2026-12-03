@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rahul/indifferent/backend/internal/audiomix"
 	"github.com/rahul/indifferent/backend/internal/models"
 	"github.com/rahul/indifferent/backend/internal/shorts/render"
 )
@@ -32,7 +33,11 @@ type FormatSpec struct {
 	Caption      models.CaptionStyle
 	// CuesPath is a WAV of sound cues (ChatCues) to mix under the narration, or
 	// empty for none.
-	CuesPath   string
+	CuesPath string
+	// Music is a background track, or nil for none, as in Spec. It ducks under
+	// the narration only: the sound cues are mixed in at their own level and do
+	// not lower it.
+	Music      *audiomix.Bed
 	OutputPath string
 }
 
@@ -85,6 +90,9 @@ func BuildFormatArgs(spec FormatSpec) ([]string, error) {
 	if spec.CuesPath != "" {
 		args = append(args, "-i", spec.CuesPath)
 	}
+	if spec.Music != nil {
+		args = append(args, spec.Music.InputArgs()...)
+	}
 
 	graph := []string{
 		sceneVideoFilter(0, spec.Background, Slot{Start: 0, Span: total, Show: total}),
@@ -105,15 +113,26 @@ func BuildFormatArgs(spec FormatSpec) ([]string, error) {
 		audio = append(audio, fmt.Sprintf("[a%d]", i))
 	}
 	voice := "[aout]"
-	if spec.CuesPath != "" {
+	if spec.CuesPath != "" || spec.Music != nil {
 		voice = "[voice]"
 	}
 	graph = append(graph, fmt.Sprintf("%sconcat=n=%d:v=0:a=1,apad=whole_dur=%.3f%s", strings.Join(audio, ""), n, total, voice))
+	var others []string
 	if spec.CuesPath != "" {
+		graph = append(graph, fmt.Sprintf("[%d:a]aresample=48000,aformat=channel_layouts=mono[cues]", 1+n))
+		others = append(others, "[cues]")
+	}
+	switch {
+	case spec.Music != nil:
+		music, err := audiomix.Filters(*spec.Music, audiomix.Mix{Input: 1 + n + len(others), Voice: voice, Others: others, Total: total, Out: "[aout]"})
+		if err != nil {
+			return nil, err
+		}
+		graph = append(graph, music...)
+	case spec.CuesPath != "":
 		// The cues stay under the voice: amix without normalising keeps both at
 		// their own level instead of halving the narration.
-		graph = append(graph, fmt.Sprintf("[%d:a]aresample=48000,aformat=channel_layouts=mono[cues]", 1+n),
-			"[voice][cues]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]")
+		graph = append(graph, "[voice][cues]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]")
 	}
 
 	args = append(args,
