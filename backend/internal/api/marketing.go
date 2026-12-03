@@ -180,6 +180,7 @@ func (h *APIHandler) handleUpdateMarketingSettings(ctx context.Context, req even
 		err = marketingprefs.Subscribe(ctx, h.DB, h.UsersTable, claims.UserID, marketingprefs.SourceSettings, time.Now())
 		if err == nil {
 			log.Printf("marketing_subscribe user=%s source=settings", claims.UserID)
+			h.startTipsForNewAccount(ctx, claims.UserID)
 		}
 	} else {
 		err = h.unsubscribe(ctx, claims.UserID, campaign.SourceSettings)
@@ -200,4 +201,42 @@ func (h *APIHandler) handleUpdateMarketingSettings(ctx context.Context, req even
 		return errorResponse(http.StatusNotFound, "USER_NOT_FOUND", "User profile not found"), nil
 	}
 	return jsonResponse(http.StatusOK, s), nil
+}
+
+// WelcomeTipsScheduler schedules the welcome tips for one person. It must be
+// idempotent; welcome.Scheduler implements it.
+type WelcomeTipsScheduler interface {
+	ScheduleWelcome(ctx context.Context, userID string, start time.Time) error
+}
+
+// newAccountTipsWindow is how long after sign-up turning the Settings switch
+// on still starts the welcome tips. Someone who has used the product for
+// longer is not new, and gets only the occasional product emails.
+const newAccountTipsWindow = 14 * 24 * time.Hour
+
+// startTipsForNewAccount schedules the welcome tips, starting now, when the
+// account is new and its address confirmed. Scheduling is idempotent, so an
+// account that had them (sent or cancelled) gets nothing again. Best effort:
+// the switch has already been saved.
+func (h *APIHandler) startTipsForNewAccount(ctx context.Context, userID string) {
+	if h.WelcomeTips == nil {
+		return
+	}
+	item, err := h.loadProfile(ctx, userID)
+	if err != nil || item == nil {
+		log.Printf("welcome_tips_profile_failed user=%s err=%v", userID, err)
+		return
+	}
+	if !notifyprefs.EmailVerified(item) {
+		return
+	}
+	created, err := time.Parse(time.RFC3339, stringAttr(item, "createdAt"))
+	if err != nil || time.Since(created) > newAccountTipsWindow {
+		return
+	}
+	if err := h.WelcomeTips.ScheduleWelcome(ctx, userID, time.Now()); err != nil {
+		log.Printf("welcome_tips_schedule_failed user=%s err=%v", userID, err)
+		return
+	}
+	log.Printf("welcome_tips_scheduled user=%s source=settings", userID)
 }

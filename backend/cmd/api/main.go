@@ -113,16 +113,32 @@ func main() {
 		welcomeEmails = welcome.Scheduler{Store: campaigns, Metrics: campaignMetrics}
 	}
 
+	// The one welcome email every new account gets (#370), consent or not: an
+	// account email like the confirmation email, from the same address and
+	// configuration set. Off when WELCOME_EMAIL_ENABLED is false or 0.
+	var accountWelcome auth.AccountWelcomer
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("WELCOME_EMAIL_ENABLED"))); v != "false" && v != "0" {
+		accountWelcome = notifier.AccountWelcomeMailer{
+			BaseURL: envOr("APP_BASE_URL", "https://indifferent.fun"),
+			Mailer: &notifier.SESMailer{
+				Client:    sesv2.NewFromConfig(awsCfg),
+				From:      envOr("FROM_ADDRESS", "Indifferent <notifications@indifferent.fun>"),
+				ReplyTo:   envOr("REPLY_TO", "support@indifferent.fun"),
+				ConfigSet: envOr("SES_CONFIG_SET", "indifferent-notifications"),
+			},
+		}
+	}
 	// Initialize auth services
 	authConfig := auth.GoogleAuthConfig{
-		ClientID:     googleClientID,
-		ClientSecret: googleClientSecret,
-		RedirectURI:  googleRedirectURI,
-		JWTSecret:    jwtSecret,
-		UsersTable:   usersTable,
-		SessionTable: sessionTable,
-		Signups:      signups,
-		Welcome:      welcomeEmails,
+		ClientID:       googleClientID,
+		ClientSecret:   googleClientSecret,
+		RedirectURI:    googleRedirectURI,
+		JWTSecret:      jwtSecret,
+		UsersTable:     usersTable,
+		SessionTable:   sessionTable,
+		Signups:        signups,
+		Welcome:        welcomeEmails,
+		AccountWelcome: accountWelcome,
 	}
 	authService := auth.NewGoogleAuthService(authConfig, dbClient, &http.Client{
 		Timeout: 10 * time.Second,
@@ -231,11 +247,12 @@ func main() {
 	var verifier *auth.EmailVerifier
 	if v := os.Getenv("EMAIL_VERIFICATION_ENABLED"); v == "true" || v == "1" {
 		verifier = &auth.EmailVerifier{
-			DB:         dbClient,
-			UsersTable: usersTable,
-			TokenTable: sessionTable,
-			BaseURL:    envOr("APP_BASE_URL", "https://indifferent.fun"),
-			Welcome:    welcomeEmails,
+			DB:             dbClient,
+			UsersTable:     usersTable,
+			TokenTable:     sessionTable,
+			BaseURL:        envOr("APP_BASE_URL", "https://indifferent.fun"),
+			Welcome:        welcomeEmails,
+			AccountWelcome: accountWelcome,
 			Mailer: notifier.VerifyMailer{Mailer: &notifier.SESMailer{
 				Client:    sesv2.NewFromConfig(awsCfg),
 				From:      envOr("FROM_ADDRESS", "Indifferent <notifications@indifferent.fun>"),
@@ -313,6 +330,7 @@ func main() {
 		Unsubscribe:           unsubscribe,
 		Campaigns:             campaigns,
 		CampaignMetrics:       campaignMetrics,
+		WelcomeTips:           welcomeTipsFor(welcomeEmails),
 		VoiceSynth:            voiceSynth,
 		PreviewFiles:          previewFiles,
 		AuthService:           authService,
@@ -375,4 +393,12 @@ func planningModel(v string, def rank.ModelID) rank.ModelID {
 	}
 	log.Printf("story planning: unknown model %q, using %s", v, def)
 	return def
+}
+
+// welcomeTipsFor keeps a nil scheduler a nil interface for the API handler.
+func welcomeTipsFor(w auth.WelcomeScheduler) api.WelcomeTipsScheduler {
+	if w == nil {
+		return nil
+	}
+	return w
 }

@@ -2,7 +2,7 @@ package welcome
 
 import "github.com/rahul/indifferent/backend/internal/campaign/emaillayout"
 
-// The words of the five emails. Every claim here is about something the
+// The words of the four emails. Every claim here is about something the
 // product does today; links go to pages that exist (the tests check each one
 // against the frontend's routes and articles).
 
@@ -22,21 +22,6 @@ type email struct {
 
 func emails(base string) []email {
 	return []email{
-		{
-			step:      "day-0",
-			Subject:   "Welcome to Indifferent",
-			Preheader: "Your first video is a few minutes away.",
-			Heading:   "Welcome to Indifferent",
-			Intro: []string{
-				"Thanks for signing up. Indifferent turns text, stories and long recordings into videos ready for YouTube, Shorts and Reels.",
-				"The quickest way to start is to pick what you already have: a recording, a story or a quiz. We take it from there.",
-			},
-			CTALabel: "Make your first video",
-			CTAURL:   base + "/new",
-			Outro: []string{
-				"Over the next two weeks we will send you four short emails with tips. You can stop them at any time with the link below.",
-			},
-		},
 		{
 			step:      "day-1",
 			Subject:   "Make your first Short or story video",

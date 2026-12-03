@@ -175,7 +175,8 @@ describe('PrivacyComponent', () => {
   it('describes product emails as they work: opt-in, unsubscribe, no tracking, kept 400 days (#370)', () => {
     const text = render().textContent!;
     expect(text).toContain('Product emails are optional and off unless you ask for them');
-    expect(text).toContain('a welcome email and four short emails with tips over the next two weeks');
+    expect(text).toContain('Every account gets it once, as soon as its address is confirmed, whether or not you ask for product emails.');
+    expect(text).toContain('we send four short emails with tips over the next two weeks');
     expect(text).toContain('unsubscribe link that works without signing in');
     expect(text).toContain('cancels the emails already planned');
     expect(text).toContain('no tracking pixels and no tracked links');

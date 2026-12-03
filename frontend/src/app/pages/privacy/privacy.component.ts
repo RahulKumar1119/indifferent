@@ -183,8 +183,9 @@ export class PrivacyComponent implements OnInit {
       n: '06',
       title: 'Email',
       body: [
-        'We send an email through Amazon SES when a quiz video, a Shorts job or a story video finishes or fails. You can turn these off in Settings.',
-        'Product emails are optional and off unless you ask for them, with the unticked box when you sign up or the switch in Settings. If you ask, we send a welcome email and four short emails with tips over the next two weeks, then occasional news about new features and offers.',
+        'When you create an account, we send one welcome email through Amazon SES that says the account is ready and how to make a first video. Every account gets it once, as soon as its address is confirmed, whether or not you ask for product emails.',
+        'We also send an email when a quiz video, a Shorts job or a story video finishes or fails. You can turn these off in Settings.',
+        'Product emails are optional and off unless you ask for them, with the unticked box when you sign up or the switch in Settings. If you ask within two weeks of signing up, we send four short emails with tips over the next two weeks. After that we send occasional news about new features and offers.',
         'Every product email has an unsubscribe link that works without signing in, and your mail app may show its own unsubscribe button. You can also turn them off in Settings. Unsubscribing also cancels the emails already planned, and does not change the emails about your own videos.',
         'Product emails go through Amazon SES, like the others; no mailing list service gets your address. They carry no tracking pixels and no tracked links: we learn whether an email was delivered, bounced or marked as spam, not whether you opened it or clicked. The record of each one is kept for about 400 days. The site has no newsletter sign-up form.',
       ],
