@@ -166,3 +166,27 @@ title, falls back to a system font in libass and is measured at a conservative
 0.7 of the font size, so the card is a little wider than needed rather than too
 narrow. The background is dimmed slightly (`BackgroundDim`) so the drawings
 stand out from any clip.
+
+## Background music (#334)
+
+`Spec.Music` and `FormatSpec.Music` take an optional `audiomix.Bed`. With none,
+the command is exactly what it was before music existed: `testdata/golden_args.json`
+was written by the code before the change, and `TestGoldenArgs_...` holds every
+story and format command to it. With music, the inputs gain the music file
+last, and the narration that used to be the output is handed to
+`internal/audiomix`, which lays the music under it:
+
+- a track longer than the video is cut to it; a shorter one loops, its last
+  0.5 s blended into its first at each repeat, with no gap (an AAC file's end
+  padding is cut first, or it would be a 16 ms hole at every seam);
+- loudness corrected to -16 LUFS when a measurement is given, then the volume
+  (25% by default), a 1 s fade in and a 2 s fade out;
+- lowered 10 to 12 dB while the narration speaks and brought back in pauses,
+  keyed on the narration only: a chat's sound cues are mixed in at their own
+  level and do not lower it;
+- mixed as a plain sum, so the narration keeps its level, and mono 48 kHz as
+  before.
+
+`scripts/ops/music_mix_check.sh` builds the render image and runs the music
+tests with its FFmpeg. Nothing sets the music yet: the job record, the worker
+(fetching and checking the file) and the API come in the next part.
