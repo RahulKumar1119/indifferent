@@ -20,7 +20,7 @@ import (
 )
 
 // The whole sequence against DynamoDB Local, with the real worker and the real
-// templates: five emails, each at its time, each once.
+// templates: four emails, each at its time, each once.
 //
 //	docker run -d --rm -p 127.0.0.1:8765:8000 amazon/dynamodb-local
 //	DYNAMODB_LOCAL_ENDPOINT=http://127.0.0.1:8765 go test ./internal/campaign/welcome
@@ -112,7 +112,7 @@ func worker(t *testing.T, db *dynamodb.Client, store *campaign.Store, users stri
 	}
 }
 
-func TestIntegration_TheWelcomeSequenceSendsFiveEmailsEachAtItsTime(t *testing.T) {
+func TestIntegration_TheWelcomeSequenceSendsFourEmailsEachAtItsTime(t *testing.T) {
 	ctx := context.Background()
 	db, store, users := sequenceTables(t)
 	putOptedIn(t, db, users, "u1", "asha@example.com")
@@ -139,7 +139,6 @@ func TestIntegration_TheWelcomeSequenceSendsFiveEmailsEachAtItsTime(t *testing.T
 		at      time.Duration
 		subject string
 	}{
-		{0, "Welcome to Indifferent"},
 		{24 * time.Hour, "Make your first Short or story video"},
 		{72 * time.Hour, "More tools in your Indifferent account"},
 		{7 * 24 * time.Hour, "Four things that make a Short worth watching"},
@@ -167,8 +166,8 @@ func TestIntegration_TheWelcomeSequenceSendsFiveEmailsEachAtItsTime(t *testing.T
 		}
 	}
 	runAt(start.Add(30 * 24 * time.Hour))
-	if len(mail.sent) != 5 {
-		t.Errorf("%d emails in all, want 5", len(mail.sent))
+	if len(mail.sent) != 4 {
+		t.Errorf("%d emails in all, want 4", len(mail.sent))
 	}
 }
 
@@ -195,7 +194,7 @@ func TestIntegration_AnUnsubscribeStopsTheRestOfTheSequence(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n, err := store.CancelPending(ctx, "u1", now); err != nil || n != 3 {
-		t.Fatalf("cancelled %d (%v), want 3", n, err)
+		t.Fatalf("cancelled %d (%v), want 3 (day-3, day-7, day-14)", n, err)
 	}
 	for _, d := range []time.Duration{72, 168, 336, 400} {
 		now = start.Add(d * time.Hour)
@@ -203,8 +202,8 @@ func TestIntegration_AnUnsubscribeStopsTheRestOfTheSequence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(mail.sent) != 2 {
-		t.Errorf("%d sent, want only day-0 and day-1", len(mail.sent))
+	if len(mail.sent) != 1 {
+		t.Errorf("%d sent, want only day-1", len(mail.sent))
 	}
 }
 

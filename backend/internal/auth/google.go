@@ -114,6 +114,9 @@ type GoogleAuthConfig struct {
 	// Welcome schedules the welcome emails for a new account that opted in
 	// (#370). Nil schedules nothing.
 	Welcome WelcomeScheduler
+	// AccountWelcome sends every new account its one welcome email, consent or
+	// not. Nil sends nothing.
+	AccountWelcome AccountWelcomer
 }
 
 // googleAuthService is the concrete implementation of GoogleAuthService.
@@ -347,10 +350,13 @@ func (s *googleAuthService) upsertUser(ctx context.Context, user *GoogleUserInfo
 	}
 	if isNew {
 		s.config.Signups.newAccount(ctx, user.Name, user.Email, "google")
-		// Google has confirmed the address, so the welcome can start now. An
-		// unconfirmed one would be skipped by the worker; it is not scheduled.
-		if opts.MarketingConsent && user.VerifiedEmail {
-			scheduleWelcome(ctx, s.config.Welcome, user.ID, nowTime)
+		// Google has confirmed the address, so the welcome can go now. An
+		// unconfirmed one gets nothing: mail goes only to confirmed addresses.
+		if user.VerifiedEmail {
+			sendAccountWelcome(ctx, s.db, s.config.UsersTable, s.config.AccountWelcome, user.ID, user.Email, user.Name)
+			if opts.MarketingConsent {
+				scheduleWelcome(ctx, s.config.Welcome, user.ID, nowTime)
+			}
 		}
 	}
 	return user.ID, 0, nil

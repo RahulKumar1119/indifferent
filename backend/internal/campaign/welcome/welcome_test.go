@@ -31,8 +31,8 @@ func renderAll(t *testing.T, name string) map[string]campaign.Content {
 	return out
 }
 
-func TestSteps_FiveEmailsAtTheScheduleTheIssueAsksFor(t *testing.T) {
-	want := map[string]time.Duration{"day-0": 0, "day-1": 24 * time.Hour, "day-3": 72 * time.Hour, "day-7": 168 * time.Hour, "day-14": 336 * time.Hour}
+func TestSteps_FourEmailsOfTipsAfterTheAccountWelcome(t *testing.T) {
+	want := map[string]time.Duration{"day-1": 24 * time.Hour, "day-3": 72 * time.Hour, "day-7": 168 * time.Hour, "day-14": 336 * time.Hour}
 	if len(Steps) != len(want) {
 		t.Fatalf("%d steps", len(Steps))
 	}
@@ -55,7 +55,6 @@ func TestSteps_FiveEmailsAtTheScheduleTheIssueAsksFor(t *testing.T) {
 func TestTemplates_SubjectsAndTheIssuesTopics(t *testing.T) {
 	got := renderAll(t, "Asha")
 	for key, want := range map[string][]string{
-		"welcome/day-0":  {"Welcome to Indifferent"},
 		"welcome/day-1":  {"Short", "story"},
 		"welcome/day-3":  {"tools"},
 		"welcome/day-7":  {"Short"},
@@ -139,7 +138,7 @@ func TestTemplates_TheNameIsSafeInBothParts(t *testing.T) {
 		"राहुल":                    "Hi राहुल,",
 		"name\u0000with\u0007ctrl": "Hi namewithctrl,",
 	} {
-		c, _ := Templates(base)["welcome/day-0"](campaign.Recipient{Name: in, UnsubscribeURL: unsub})
+		c, _ := Templates(base)["welcome/day-1"](campaign.Recipient{Name: in, UnsubscribeURL: unsub})
 		if !strings.Contains(c.Text, "\n"+want+"\n") {
 			t.Errorf("name %q: greeting not %q in %q", in, want, firstLines(c.Text))
 		}

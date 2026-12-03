@@ -183,6 +183,9 @@ type APIHandler struct {
 	// CampaignMetrics counts unsubscribes and cancelled messages. Nil records
 	// nothing.
 	CampaignMetrics *campaign.Metrics
+	// WelcomeTips starts the welcome tips (#370) when a new account turns the
+	// Settings switch on. Nil starts nothing.
+	WelcomeTips WelcomeTipsScheduler
 
 	// Release announcements (#370). Releases nil, or no webhook secret or
 	// repository, turns the webhook off (503).

@@ -56,6 +56,9 @@ type EmailVerifier struct {
 	// sent, so the sequence starts here for password sign-ups. Nil schedules
 	// nothing.
 	Welcome WelcomeScheduler
+	// AccountWelcome sends the account its one welcome email once the address
+	// is confirmed, consent or not. Nil sends nothing.
+	AccountWelcome AccountWelcomer
 }
 
 func verifyTokenKey(token string) map[string]dbtypes.AttributeValue {
@@ -161,14 +164,15 @@ func (v *EmailVerifier) Verify(ctx context.Context, token string) error {
 		}
 		return fmt.Errorf("mark verified: %w", err)
 	}
-	v.welcomeIfOptedIn(ctx, userID)
+	v.welcome(ctx, userID, email)
 	return nil
 }
 
-// welcomeIfOptedIn schedules the welcome emails when the newly confirmed
-// account asked for promotional email at sign-up. Best effort.
-func (v *EmailVerifier) welcomeIfOptedIn(ctx context.Context, userID string) {
-	if v.Welcome == nil {
+// welcome runs once the address is confirmed: every account gets its welcome
+// email, and one that asked for product emails at sign-up also gets the tips
+// that follow. Best effort.
+func (v *EmailVerifier) welcome(ctx context.Context, userID, email string) {
+	if v.Welcome == nil && v.AccountWelcome == nil {
 		return
 	}
 	out, err := v.DB.GetItem(ctx, &dynamodb.GetItemInput{
@@ -176,15 +180,16 @@ func (v *EmailVerifier) welcomeIfOptedIn(ctx context.Context, userID string) {
 		Key:            userKey(userID),
 		ConsistentRead: aws.Bool(true),
 	})
-	if err != nil {
+	if err != nil || out.Item == nil {
 		log.Printf("welcome_profile_lookup_failed user=%s err=%v", userID, err)
 		return
 	}
-	if !marketingprefs.MaySend(out.Item) {
+	sendAccountWelcome(ctx, v.DB, v.UsersTable, v.AccountWelcome, userID, email, extractStringAttr(out.Item, "name"))
+	if v.Welcome == nil || !marketingprefs.MaySend(out.Item) {
 		return
 	}
-	// Only a sign-up's own consent starts the welcome, not one given later in
-	// Settings: someone who has used the product for months is not new.
+	// Only a sign-up's own consent starts the tips here; consent given later
+	// in Settings starts them from the Settings switch instead.
 	if src := extractStringAttr(out.Item, marketingprefs.AttrConsentSource); src != marketingprefs.SourceSignupEmail {
 		return
 	}

@@ -238,6 +238,16 @@ func (m *memoryDB) UpdateItem(ctx context.Context, params *dynamodb.UpdateItemIn
 		applySetRemove(item, *params.UpdateExpression, params.ExpressionAttributeValues)
 		return &dynamodb.UpdateItemOutput{}, nil
 	}
+	if params.UpdateExpression != nil && strings.Contains(*params.UpdateExpression, AttrWelcomeEmailAt) {
+		// The welcome email's send-once claim on a profile.
+		k := itemKey(strAttr(params.Key, "PK"), strAttr(params.Key, "SK"))
+		item := m.items[k]
+		if params.ConditionExpression != nil && !conditionHolds(item, *params.ConditionExpression, params.ExpressionAttributeValues) {
+			return &dynamodb.UpdateItemOutput{}, &dbtypes.ConditionalCheckFailedException{Message: aws.String("condition failed")}
+		}
+		applySetRemove(item, *params.UpdateExpression, params.ExpressionAttributeValues)
+		return &dynamodb.UpdateItemOutput{}, nil
+	}
 	if params.UpdateExpression != nil && strings.Contains(*params.UpdateExpression, "sessionsRevokedBeforeMs") {
 		// LogoutAll: SET sessionsRevokedBeforeMs = :now on the user's profile.
 		k := itemKey(strAttr(params.Key, "PK"), strAttr(params.Key, "SK"))
@@ -752,12 +762,17 @@ func TestValidCodeVerifier(t *testing.T) {
 }
 
 // conditionHolds evaluates the few condition forms the auth code uses, joined
-// by AND: attribute_exists(X), "attr = :v" and "attr > :v". A nil item fails
+// by AND: attribute_exists(X), attribute_not_exists(X), "attr = :v" and "attr > :v". A nil item fails
 // every attribute_exists, like a missing DynamoDB item.
 func conditionHolds(item map[string]dbtypes.AttributeValue, cond string, vals map[string]dbtypes.AttributeValue) bool {
 	for _, clause := range strings.Split(cond, " AND ") {
 		clause = strings.TrimSpace(clause)
 		switch {
+		case strings.HasPrefix(clause, "attribute_not_exists("):
+			name := strings.TrimSuffix(strings.TrimPrefix(clause, "attribute_not_exists("), ")")
+			if item != nil && item[name] != nil {
+				return false
+			}
 		case strings.HasPrefix(clause, "attribute_exists("):
 			name := strings.TrimSuffix(strings.TrimPrefix(clause, "attribute_exists("), ")")
 			if item == nil || item[name] == nil {

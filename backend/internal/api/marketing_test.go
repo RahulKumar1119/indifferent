@@ -440,3 +440,30 @@ func TestIntegration_SettingsForAMissingProfile(t *testing.T) {
 		t.Error("a profile was created")
 	}
 }
+
+type recordingTips struct{ users []string }
+
+func (r *recordingTips) ScheduleWelcome(_ context.Context, userID string, _ time.Time) error {
+	r.users = append(r.users, userID)
+	return nil
+}
+
+// Turning the switch on starts the welcome tips only for a new account with a
+// confirmed address; turning it off, or an older account, starts nothing.
+func TestIntegration_SettingsSwitchStartsTheTipsForANewAccount(t *testing.T) {
+	w := newMarketingWorld(t)
+	tips := &recordingTips{}
+	w.h.WelcomeTips = tips
+	ago := func(d time.Duration) dbtypes.AttributeValue { return s(time.Now().Add(-d).UTC().Format(time.RFC3339)) }
+	w.putProfile(t, "new", map[string]dbtypes.AttributeValue{"createdAt": ago(5 * time.Minute)})
+	w.putProfile(t, "old", map[string]dbtypes.AttributeValue{"createdAt": ago(15 * 24 * time.Hour)})
+	w.putProfile(t, "unconfirmed", map[string]dbtypes.AttributeValue{"createdAt": ago(time.Hour), "emailVerified": b(false)})
+	w.putProfile(t, "no-date", nil)
+	for _, u := range []string{"new", "old", "unconfirmed", "no-date"} {
+		callAPI(t, w.h, marketingReq("PUT", `{"subscribed":true}`, u))
+	}
+	callAPI(t, w.h, marketingReq("PUT", `{"subscribed":false}`, "new"))
+	if fmt.Sprint(tips.users) != "[new]" {
+		t.Errorf("tips started for %v, want [new]", tips.users)
+	}
+}
