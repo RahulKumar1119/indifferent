@@ -24,6 +24,7 @@ import (
 	"github.com/rahul/indifferent/backend/internal/campaign"
 	"github.com/rahul/indifferent/backend/internal/marketingprefs"
 	"github.com/rahul/indifferent/backend/internal/models"
+	"github.com/rahul/indifferent/backend/internal/music"
 	"github.com/rahul/indifferent/backend/internal/notifyprefs"
 	"github.com/rahul/indifferent/backend/internal/projectfail"
 	"github.com/rahul/indifferent/backend/internal/release"
@@ -135,6 +136,16 @@ type APIHandler struct {
 	StoryVideosPerDay   int
 	// StoryVideoNow overrides the clock for the limits, for tests.
 	StoryVideoNow func() time.Time
+	// StoryMusic turns background music on for story videos (#334). Off unless
+	// STORY_MUSIC_ENABLED is set: then the music routes answer 503, a start
+	// request with music is refused, and the limits say nothing about music.
+	StoryMusic bool
+	// MusicFiles stores uploads and makes the job's copy. Nil leaves music
+	// uploads off; with StoryMusic it also means no music at all.
+	MusicFiles MusicFiles
+	// MusicLibrary is the provider's catalog. Its tracks are offered only when
+	// StoryMusic is on and only as their licence allows (see internal/music).
+	MusicLibrary music.Catalog
 
 	// StockMedia backs the /stock-media endpoints (issue #192). Nil disables
 	// them (503), which is the case when neither PEXELS_API_KEY nor

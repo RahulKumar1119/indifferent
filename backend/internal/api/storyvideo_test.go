@@ -45,6 +45,9 @@ type svS3 struct {
 	filenames []string
 	statusErr error
 	purgeErr  error
+	objects   map[string]storage.ObjectMeta
+	copies    []string
+	copyErr   error
 }
 
 func (s *svS3) GenerateAttachmentURL(_ context.Context, _, key, filename string, _ time.Duration) (string, error) {
@@ -57,6 +60,17 @@ func (s *svS3) ObjectStatus(context.Context, string, string) (storage.ObjectStat
 	return storage.ObjectStatus{StorageClass: "STANDARD"}, s.statusErr
 }
 
+func (s *svS3) ObjectMeta(_ context.Context, _, key string) (storage.ObjectMeta, error) {
+	return s.objects[key], nil
+}
+func (s *svS3) CopyObject(_ context.Context, _, src, dst string) error {
+	s.e.log("copy:" + src + " -> " + dst)
+	if s.copyErr != nil {
+		return s.copyErr
+	}
+	s.copies = append(s.copies, src+" -> "+dst)
+	return nil
+}
 func (s *svS3) DeleteObjectVersions(_ context.Context, _, prefix string) error {
 	s.e.log("purge:" + prefix)
 	return s.purgeErr
@@ -93,7 +107,7 @@ const svWantUpdate = "SET #status = :failed, #error = :message, #errorCode = :co
 func newSVEnv(t *testing.T) *svEnv {
 	t.Helper()
 	e := &svEnv{t: t, items: map[string]map[string]dbtypes.AttributeValue{}, now: time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)}
-	e.s3 = &svS3{e: e}
+	e.s3 = &svS3{e: e, objects: map[string]storage.ObjectMeta{}}
 	str := func(v dbtypes.AttributeValue) string { return v.(*dbtypes.AttributeValueMemberS).Value }
 	key := func(m map[string]dbtypes.AttributeValue) string { return str(m["PK"]) + "|" + str(m["SK"]) }
 
@@ -229,6 +243,7 @@ func newSVEnv(t *testing.T) *svEnv {
 	}
 	h.StoryVideoStateMachineARN = svMachineARN
 	h.StoryVideoNow = func() time.Time { return e.now }
+	h.MusicFiles = e.s3
 	h.Bucket = "test-bucket"
 	e.h = h
 	return e

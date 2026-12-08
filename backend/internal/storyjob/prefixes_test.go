@@ -24,7 +24,7 @@ func TestJobPrefixes_CoverEveryKeyTheWorkerWritesAndNothingElse(t *testing.T) {
 		}
 		return false
 	}
-	keys := []string{OutputKey(user, job)}
+	keys := []string{OutputKey(user, job), MusicKey(user, job, "mp3")}
 	for n := 1; n <= 10; n++ {
 		for _, name := range []string{"media.jpg", "media.mp4", "voice.mp3", "marks.jsonl"} {
 			keys = append(keys, WorkKey(user, job, n, name))
@@ -42,7 +42,7 @@ func TestJobPrefixes_CoverEveryKeyTheWorkerWritesAndNothingElse(t *testing.T) {
 	}
 	// Another job, and another user, are out of reach.
 	const otherJob = "01939f6c-8a40-7e21-b2c4-aa11bb22cc34"
-	for _, k := range []string{OutputKey(user, otherJob), WorkKey(user, otherJob, 1, "voice.mp3"), OutputKey("11437394928506192384", job), OutputKey(user+"1", job), OutputKey("x", job)} {
+	for _, k := range []string{OutputKey(user, otherJob), MusicKey(user, otherJob, "wav"), WorkKey(user, otherJob, 1, "voice.mp3"), OutputKey("11437394928506192384", job), OutputKey(user+"1", job), OutputKey("x", job)} {
 		if under(k) {
 			t.Errorf("a delete of %s/%s would reach %q", user, job, k)
 		}

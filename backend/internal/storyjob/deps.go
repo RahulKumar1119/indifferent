@@ -37,8 +37,20 @@ type MediaInfo struct {
 	Duration float64
 	// HasVideo is true when the file has a picture stream. A still image counts.
 	HasVideo bool
-	// HasAudio is true when the file has a sound stream.
-	HasAudio bool
+	// HasAudio is true when the file has a sound stream. AudioCodec is the first
+	// audio stream's codec ("mp3", "aac", "pcm_s16le", ...), with its channel
+	// count and sample rate.
+	HasAudio        bool
+	AudioCodec      string
+	AudioChannels   int
+	AudioSampleRate int
+}
+
+// Loudness measures a file's integrated loudness in LUFS, so a music bed can
+// be set to the same level whatever track it is (audiomix.GainToTarget).
+// FFLoudness satisfies it; nil skips the correction.
+type Loudness interface {
+	IntegratedLUFS(ctx context.Context, dir, path string) (float64, error)
 }
 
 // Prober reads the real properties of a file. FFprobe satisfies it. The

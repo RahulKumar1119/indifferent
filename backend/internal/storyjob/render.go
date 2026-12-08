@@ -6,7 +6,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/rahul/indifferent/backend/internal/audiomix"
+	"github.com/rahul/indifferent/backend/internal/music"
 	"github.com/rahul/indifferent/backend/internal/shorts/render"
 	"github.com/rahul/indifferent/backend/internal/storyplan"
 	"github.com/rahul/indifferent/backend/internal/storyvideo"
@@ -28,7 +31,10 @@ type VideoRenderer struct {
 	Bucket string
 	FFmpeg FFmpegRunner
 	Prober Prober
-	Logf   func(format string, args ...any)
+	// Loudness measures a music track's level so it is set the same wherever it
+	// came from (#334). Nil leaves it uncorrected.
+	Loudness Loudness
+	Logf     func(format string, args ...any)
 }
 
 var _ Renderer = (*VideoRenderer)(nil)
@@ -94,8 +100,12 @@ func (v *VideoRenderer) Render(ctx context.Context, job *Job, workDir, outPath s
 		}
 	}
 
+	music, err := v.musicBed(ctx, job, workDir)
+	if err != nil {
+		return 0, err
+	}
 	args, err := storyvideo.BuildArgs(storyvideo.Spec{
-		Scenes: scenes, Timeline: tl, CaptionsPath: captions, Caption: job.Caption, OutputPath: outPath,
+		Scenes: scenes, Timeline: tl, CaptionsPath: captions, Caption: job.Caption, Music: music, OutputPath: outPath,
 	})
 	if err != nil {
 		return 0, internalError(0, err)
@@ -260,6 +270,10 @@ func (v *VideoRenderer) renderFormat(ctx context.Context, job *Job, workDir, out
 		}
 	}
 
+	spec.Music, err = v.musicBed(ctx, job, workDir)
+	if err != nil {
+		return 0, err
+	}
 	args, err := storyvideo.BuildFormatArgs(spec)
 	if err != nil {
 		return 0, internalError(0, err)
@@ -271,4 +285,91 @@ func (v *VideoRenderer) renderFormat(ctx context.Context, job *Job, workDir, out
 		return 0, internalError(0, fmt.Errorf("rendering: %w", err))
 	}
 	return v.check(ctx, outPath, tl.Total)
+}
+
+// musicBed fetches the job's background music and checks that it really is
+// usable audio before it reaches FFmpeg. Nil means no music, which is how every
+// video before #334 was made. A bad file fails the job with a message the user
+// can act on, rather than a video made silently without the music they chose.
+func (v *VideoRenderer) musicBed(ctx context.Context, job *Job, workDir string) (*audiomix.Bed, error) {
+	m := job.Music
+	if m == nil {
+		return nil, nil
+	}
+	ext := extensionOf(m.Key)
+	switch ext {
+	case "mp3", "m4a", "wav":
+	default:
+		return nil, &StepError{Code: CodeMusicInvalid, Err: fmt.Errorf("key %q", m.Key),
+			Message: "The music file isn't an MP3, M4A or WAV. Choose another file."}
+	}
+	name := "music." + ext
+	path := filepath.Join(workDir, name)
+	if err := v.Fetch.DownloadToFile(ctx, v.Bucket, m.Key, path); err != nil {
+		return nil, &StepError{Code: CodeMusicUnavailable, Err: err,
+			Message: "The music file is no longer available. Upload it or choose a track again."}
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, v.internalMusic(err)
+	}
+	if fi.Size() > music.MaxUploadBytes {
+		return nil, &StepError{Code: CodeMusicInvalid, Err: fmt.Errorf("%d bytes", fi.Size()),
+			Message: "The music file is larger than 25 MB. Choose a smaller file."}
+	}
+	info, err := v.Prober.Probe(ctx, path)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, &StepError{Code: CodeMusicInvalid, Err: err,
+			Message: "The music file couldn't be read. Choose an MP3, M4A or WAV file."}
+	}
+	problem := ""
+	switch {
+	case info.HasVideo:
+		problem = "The music file is a video, not just sound."
+	case !info.HasAudio:
+		problem = "The music file has no sound."
+	case !music.CodecAllowed(ext, info.AudioCodec):
+		problem = "The music file isn't in the format its name says."
+	case info.Duration < music.MinSeconds:
+		problem = "The music is shorter than 1 second, so it cannot sit under the video."
+	}
+	if problem != "" {
+		return nil, &StepError{Code: CodeMusicInvalid, Err: fmt.Errorf("%s: %+v", m.Key, info),
+			Message: "The music file can't be used: " + problem + " Choose another."}
+	}
+	bed := &audiomix.Bed{Path: name, Seconds: info.Duration, Volume: m.Volume}
+	if bed.Volume <= 0 || bed.Volume > 1 {
+		// A stored value that is wrong is ours, not the user's; the API refuses it.
+		return nil, v.internalMusic(fmt.Errorf("volume %v", m.Volume))
+	}
+	if v.Loudness != nil {
+		lufs, err := v.Loudness.IntegratedLUFS(ctx, workDir, name)
+		switch {
+		case err == nil:
+			bed.GainDB = audiomix.GainToTarget(lufs)
+			v.logf("storyjob job=%s music=%s loudness=%.1f LUFS gain=%+.1f dB", job.JobID, m.Key, lufs, bed.GainDB)
+		case ctx.Err() != nil:
+			return nil, ctx.Err()
+		default:
+			// The level is a nicety; a failed measurement leaves the file at its
+			// own level rather than stopping a video the user asked for.
+			v.logf("storyjob job=%s music loudness measurement failed: %v", job.JobID, err)
+		}
+	}
+	return bed, nil
+}
+
+// extensionOf is the lower-case extension of a key, for the music file name.
+func extensionOf(path string) string {
+	if i := strings.LastIndex(path, "."); i >= 0 {
+		return strings.ToLower(path[i+1:])
+	}
+	return ""
+}
+
+func (v *VideoRenderer) internalMusic(err error) error {
+	return internalError(0, fmt.Errorf("music: %w", err))
 }

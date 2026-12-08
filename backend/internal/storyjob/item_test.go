@@ -15,6 +15,7 @@ func fullJob() Job {
 		UserID: "u1", JobID: "j1", PlanID: "plan-9", PlanRevision: 4,
 		Status: StatusRendering, Progress: 57, Language: "hi", Voice: "Aditi",
 		Caption: models.CaptionStyle{Preset: "karaoke", FontSize: 24, Color: "#FFFFFF", Highlight: "#FFD60A", Position: "middle"},
+		Music:   &Music{Source: "library", ID: "gentle-piano", Key: "storyvideo/u1/j1/music.mp3", Format: "mp3", Title: "Gentle Piano", Artist: "A", Attribution: "Gentle Piano by A", License: "Pixabay Content License", SourceURL: "https://pixabay.com/music/x/", Volume: 0.25},
 		Scenes: []Scene{
 			{
 				Narration: "लाइटहाउस चट्टान पर अकेला खड़ा था।",
@@ -91,6 +92,16 @@ func TestItem_NeverHoldsANarrationOrPictureAsAnAttributeOfItsOwn(t *testing.T) {
 	}
 	if !strings.Contains(item["scenes"].(*types.AttributeValueMemberS).Value, "लाइटहाउस") {
 		t.Error("non-Latin text did not survive")
+	}
+}
+
+func TestFromItem_RefusesMusicItCannotRead(t *testing.T) {
+	j := fullJob()
+	j.Music = nil
+	item, _ := ToItem(j)
+	item["music"] = &types.AttributeValueMemberS{Value: "{not json"}
+	if _, err := FromItem(item); err == nil {
+		t.Fatal("unreadable music was accepted")
 	}
 }
 

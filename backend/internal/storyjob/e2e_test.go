@@ -327,3 +327,45 @@ func TestE2E_TimingOfTheStagesIsLoggedSoTheCostOnFargateCanBeMeasured(t *testing
 		}
 	}
 }
+
+func TestE2E_AJobWithMusicRendersItUnderTheNarration(t *testing.T) {
+	x := newE2E(t)
+	x.files.files["bucket/storyvideo/u1/e2e/music.mp3"] = makeFile(t, "m.mp3",
+		"-f", "lavfi", "-i", "sine=f=2500:d=20", "-af", "volume=0.6", "-c:a", "libmp3lame")
+	x.job.Music = &Music{Source: "upload", Key: "storyvideo/u1/e2e/music.mp3", Format: "mp3", Title: "Test tone", Volume: 0.5}
+	x.store.job.Music = x.job.Music
+	out, err := x.runner.Run(context.Background(), "u1", "e2e")
+	if out != OutcomeCompleted || err != nil {
+		t.Fatalf("outcome %v, err %v\njob: %+v", out, err, x.store.current())
+	}
+	video := x.storedVideo(t)
+	info, err := FFprobe{}.Probe(context.Background(), video)
+	if err != nil || !info.HasAudio {
+		t.Fatalf("video %+v, %v", info, err)
+	}
+	// The first scene's narration stops at 2.5 s, before the next at 2.85 s.
+	// In that pause the 2.5 kHz music is the only sound; without music the
+	// track is silent there.
+	mean := ffmpegVolumeAt(t, video, 2.55, 0.2)
+	t.Logf("music level in the first pause: %.1f dBFS", mean)
+	if mean < -35 {
+		t.Errorf("the music is not heard in the pause: %.1f dBFS", mean)
+	}
+}
+
+// ffmpegVolumeAt is the mean volume in dBFS of a slice of a video's sound.
+func ffmpegVolumeAt(t *testing.T, video string, at, length float64) float64 {
+	t.Helper()
+	cmd := exec.Command("ffmpeg", "-hide_banner", "-ss", fmt.Sprintf("%.3f", at), "-t", fmt.Sprintf("%.3f", length), "-i", video, "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-")
+	out, _ := cmd.CombinedOutput()
+	for _, line := range strings.Split(string(out), "\n") {
+		if i := strings.Index(line, "mean_volume:"); i >= 0 {
+			var v float64
+			if _, err := fmt.Sscanf(strings.TrimSpace(line[i+len("mean_volume:"):]), "%g", &v); err == nil {
+				return v
+			}
+		}
+	}
+	t.Fatalf("no mean volume in %s", out)
+	return 0
+}
