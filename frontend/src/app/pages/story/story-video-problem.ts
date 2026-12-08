@@ -50,11 +50,16 @@ export function describeVideoProblem(error: unknown, context: VideoContext): Sto
       if (c === 'MISSING_PICTURES') {
         return problem('invalid', 'Some scenes have no picture', serverMessage(error) || 'Choose a picture for every scene, save, then try again.', false);
       }
+      if (c.startsWith('MUSIC_') || c === 'INVALID_MUSIC') {
+        return problem('invalid', "That music can't be used", serverMessage(error) || 'Choose the music again, or turn music off.', false);
+      }
       if (c === 'UNSUPPORTED_LANGUAGE') {
         return problem('invalid', "This story can't be narrated", serverMessage(error) || 'Narration is available in English and Hindi.', false);
       }
       return problem('invalid', "Those settings can't be used", serverMessage(error) || 'Check the voice and captions and try again.', false);
 
+    case 413:
+      return problem('invalid', "That music can't be used", serverMessage(error) || 'Choose a smaller music file.', false);
     case 404:
       if (context === 'make') {
         return problem('not_found', 'This plan no longer exists', 'It may have been removed, or it belongs to another account. Start a new plan.', false);

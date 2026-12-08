@@ -220,6 +220,15 @@ describe('PrivacyComponent', () => {
     expect(text).toContain('The first GIF downloads the same processing engine from the jsDelivr CDN. That request does not include your video.');
   });
 
+  it('describes Story background music as it works: off by default, no file name, 7 days unused, deleted with the video (#334)', () => {
+    const text = render().textContent!;
+    expect(text).toContain('background music is off unless you add it');
+    expect(text).toContain('our API is told only its size and type, not its name');
+    expect(text).toContain('The file’s name is not sent to us or kept');
+    expect(text).toContain('not sent to any recognition or music identification service');
+    expect(text).toContain('Music you upload for a Story video but do not use in one is deleted after 7 days');
+    expect(text).toContain('stays as long as the video does, and is deleted with it');
+  });
   it('gives a contact address and opens external links safely', () => {
     const page = render();
 

@@ -24,6 +24,8 @@ import {
   LucideSparkles,
   LucideWandSparkles,
   LucideX,
+  LucideUpload,
+  LucideArrowUpRight,
   provideLucideIcons,
 } from '@lucide/angular';
 import { of } from 'rxjs';
@@ -58,6 +60,8 @@ export const STORY_ICONS = provideLucideIcons(
   LucideVolume2,
   LucideWandSparkles,
   LucideX,
+  LucideUpload,
+  LucideArrowUpRight,
 );
 
 /** planRecord with scene 1's picture chosen by the plan (#302) and scene 2's by the user. */
@@ -209,7 +213,7 @@ export async function settle(fixture: { detectChanges(): void; whenStable(): Pro
 // The video made from a plan.
 
 import { StoryVideoService } from './story-video.service';
-import { StoryVideo, StoryVideoLimits } from './story-video.models';
+import { MusicLimits, StoryVideo, StoryVideoLimits } from './story-video.models';
 
 export const VIDEO_LIMITS: StoryVideoLimits = {
   enabled: true,
@@ -217,6 +221,17 @@ export const VIDEO_LIMITS: StoryVideoLimits = {
   perDay: 10,
   maxSeconds: 90,
   voices: { en: ['Joanna', 'Matthew', 'Amy', 'Brian', 'Aditi'], hi: ['Aditi'] },
+};
+
+/** The music limits while background music is on (#334), mirroring backend/internal/music. */
+export const MUSIC_LIMITS: MusicLimits = {
+  enabled: true,
+  upload: true,
+  formats: ['audio/mpeg', 'audio/mp4', 'audio/wav'],
+  maxUploadBytes: 25 * 1024 * 1024,
+  dailyUploads: 20,
+  defaultVolume: 0.25,
+  library: 'curated',
 };
 
 export function video(over: Partial<StoryVideo> = {}): StoryVideo {
@@ -265,6 +280,9 @@ export function videoServiceSpy(): VideoServiceSpy {
     'cancel',
     'remove',
     'download',
+    'musicLibrary',
+    'musicUploadLink',
+    'putMusic',
   ]);
   spy.getLimits.and.returnValue(of(VIDEO_LIMITS));
   spy.listForPlan.and.returnValue(of({ videos: [], hasMore: false }));
