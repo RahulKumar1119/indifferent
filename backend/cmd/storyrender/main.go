@@ -127,7 +127,8 @@ func run() int {
 		Deps:  deps,
 		Store: &storyjob.DynamoStore{DB: db, Table: table},
 		Renderer: &storyjob.VideoRenderer{
-			Fetch: s3, Bucket: bucket, FFmpeg: storyvideo.FFmpeg{}, Prober: prober, Logf: log.Printf,
+			Fetch: s3, Bucket: bucket, FFmpeg: storyvideo.FFmpeg{}, Prober: prober,
+			Loudness: storyjob.FFLoudness{}, Logf: log.Printf,
 		},
 	}
 

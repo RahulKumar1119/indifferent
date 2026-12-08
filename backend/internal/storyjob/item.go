@@ -39,6 +39,14 @@ func ToItem(j Job) (map[string]types.AttributeValue, error) {
 	if err != nil {
 		return nil, fmt.Errorf("caption: %w", err)
 	}
+	var music string
+	if j.Music != nil {
+		data, err := json.Marshal(j.Music)
+		if err != nil {
+			return nil, fmt.Errorf("music: %w", err)
+		}
+		music = string(data)
+	}
 	item := Key(j.UserID, j.JobID)
 	set := func(name, v string) {
 		if v != "" {
@@ -67,6 +75,7 @@ func ToItem(j Job) (map[string]types.AttributeValue, error) {
 		item[name] = &types.AttributeValueMemberS{Value: string(b)}
 	}
 	item["caption"] = &types.AttributeValueMemberS{Value: string(caption)}
+	set("music", music)
 	item["scenes"] = &types.AttributeValueMemberS{Value: string(scenes)}
 	if j.TotalSeconds > 0 {
 		item["totalSeconds"] = &types.AttributeValueMemberN{Value: strconv.FormatFloat(j.TotalSeconds, 'f', -1, 64)}
@@ -140,6 +149,13 @@ func FromItem(item map[string]types.AttributeValue) (Job, error) {
 			return Job{}, fmt.Errorf("caption is unreadable: %w", err)
 		}
 		j.Caption = c
+	}
+	if raw := str("music"); raw != "" {
+		var m Music
+		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+			return Job{}, fmt.Errorf("music is unreadable: %w", err)
+		}
+		j.Music = &m
 	}
 	return j, nil
 }

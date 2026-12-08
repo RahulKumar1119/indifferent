@@ -35,6 +35,12 @@ const (
 	// after the whole allowance is stuck, not slow, and running it again on the
 	// same inputs would most likely stick again, so this is final.
 	CodeTimedOut = "TIMED_OUT"
+	// CodeMusicUnavailable: the music the job names is no longer in storage.
+	// It may have been removed with the upload's lifecycle; choose it again.
+	CodeMusicUnavailable = "MUSIC_UNAVAILABLE"
+	// CodeMusicInvalid: the file is there but is not usable music: too short,
+	// too large, not one of the accepted formats, or not audio at all.
+	CodeMusicInvalid = "MUSIC_INVALID"
 )
 
 // StepError is a failure of one step of a job.

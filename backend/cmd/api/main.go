@@ -23,6 +23,7 @@ import (
 	"github.com/rahul/indifferent/backend/internal/campaign/welcome"
 	appconfig "github.com/rahul/indifferent/backend/internal/config"
 	"github.com/rahul/indifferent/backend/internal/marketingprefs"
+	"github.com/rahul/indifferent/backend/internal/music"
 	"github.com/rahul/indifferent/backend/internal/narrator"
 	"github.com/rahul/indifferent/backend/internal/notifier"
 	"github.com/rahul/indifferent/backend/internal/release"
@@ -127,6 +128,32 @@ func main() {
 				ConfigSet: envOr("SES_CONFIG_SET", "indifferent-notifications"),
 			},
 		}
+	}
+	// Background music for story videos (#334). Off unless
+	// STORY_MUSIC_ENABLED is true or 1. A library provider is a manifest in
+	// our bucket named by MUSIC_LIBRARY_MANIFEST_KEY; its provider must match
+	// MUSIC_LIBRARY_PROVIDER. With neither set, uploads work and there is no
+	// library. A bad manifest stops the start: a wrong licence record must
+	// never be served silently.
+	storyMusic := appconfig.Enabled(os.Getenv("STORY_MUSIC_ENABLED"))
+	var musicLibrary music.Catalog
+	if provider := strings.TrimSpace(os.Getenv("MUSIC_LIBRARY_PROVIDER")); storyMusic && provider != "" && provider != "none" {
+		key := strings.TrimSpace(os.Getenv("MUSIC_LIBRARY_MANIFEST_KEY"))
+		if key == "" {
+			log.Fatalf("MUSIC_LIBRARY_PROVIDER=%s needs MUSIC_LIBRARY_MANIFEST_KEY", provider)
+		}
+		data, err := s3Client.GetObject(ctx, s3Bucket, key)
+		if err != nil {
+			log.Fatalf("music library manifest: %v", err)
+		}
+		musicLibrary, err = music.ParseCatalog(data)
+		if err != nil {
+			log.Fatalf("music library manifest: %v", err)
+		}
+		if musicLibrary.Provider != provider {
+			log.Fatalf("music library provider %q does not match MUSIC_LIBRARY_PROVIDER %q", musicLibrary.Provider, provider)
+		}
+		log.Printf("music library provider=%s tracks=%d", musicLibrary.Provider, len(musicLibrary.Tracks))
 	}
 	// Initialize auth services
 	authConfig := auth.GoogleAuthConfig{
@@ -350,6 +377,9 @@ func main() {
 
 		ThumbnailStateMachineARN:  thumbnailStateMachineARN,
 		StoryVideoStateMachineARN: storyVideoStateMachineARN,
+		StoryMusic:                storyMusic,
+		MusicFiles:                s3Client,
+		MusicLibrary:              musicLibrary,
 		// The Story2Shorts success metrics (issue #194), as CloudWatch embedded
 		// metric lines on stdout. Not through log, whose timestamp prefix would
 		// make the line invalid.

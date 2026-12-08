@@ -135,6 +135,18 @@ func putFileInput(bucket, key string, body io.ReadSeeker, contentType string) *s
 }
 
 // DeleteObject removes an object from S3 at the specified bucket and key.
+// CopyObject copies one object within a bucket, keeping its content type and
+// metadata. Used to attach a user's upload (or a catalog track) to the job
+// that uses it, so the render reads a copy under the job's own prefix.
+func (c *S3Client) CopyObject(ctx context.Context, bucket, srcKey, dstKey string) error {
+	_, err := c.client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:     aws.String(bucket),
+		Key:        aws.String(dstKey),
+		CopySource: aws.String(bucket + "/" + srcKey),
+	})
+	return err
+}
+
 func (c *S3Client) DeleteObject(ctx context.Context, bucket, key string) error {
 	_, err := c.client.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(bucket),

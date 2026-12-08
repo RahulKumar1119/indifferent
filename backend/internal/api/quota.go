@@ -11,6 +11,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	dbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/rahul/indifferent/backend/internal/music"
 )
 
 // quota is a per-user daily allowance for an action that costs real money
@@ -41,6 +43,9 @@ var (
 	// quotaCopyHelper counts calls to the model that writes titles, a description
 	// and chapters (#331). A refine is a new call and counts too.
 	quotaCopyHelper = quota{name: "copy-helper", limit: 20, what: "writing titles and descriptions"}
+	// quotaMusicUpload counts music uploads for story videos (#334). The owner
+	// chose 20 a day. It is spent when the PUT link is made, on the server.
+	quotaMusicUpload = quota{name: "story-music-upload", limit: music.DailyUploads, what: "uploading music"}
 )
 
 // quotaNow is replaced in tests.

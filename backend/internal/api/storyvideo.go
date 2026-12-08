@@ -28,6 +28,10 @@ import (
 //	GET    /story-videos[?planId=]       the user's videos, newest first
 //	GET    /story-videos/{id}            one video's status
 //	POST   /story-videos/{id}/cancel     stop a video that is being made
+//	GET    /story-videos/music           the music tracks this user may choose
+//	POST   /story-videos/music-upload    a size-bound PUT for their own audio
+//
+// Background music (#334) is optional on POST /story-videos and off by default.
 //	GET    /story-videos/{id}/download   a short-lived link to the finished file
 //	DELETE /story-videos/{id}            remove a finished or cancelled video and its files
 //
@@ -99,10 +103,12 @@ type StoryVideoResponse struct {
 	// scene (from 1) whose picture the file host is refusing to hand over right
 	// now. It tells the page why the video is slow and which picture to swap
 	// (#311). It is never set on a finished or failed video.
-	DelayedScene int    `json:"delayedScene,omitempty"`
-	CreatedAt    string `json:"createdAt"`
-	UpdatedAt    string `json:"updatedAt"`
-	CompletedAt  string `json:"completedAt,omitempty"`
+	DelayedScene int `json:"delayedScene,omitempty"`
+	// Music is what the video was made with, when it had background music.
+	Music       *MusicView `json:"music,omitempty"`
+	CreatedAt   string     `json:"createdAt"`
+	UpdatedAt   string     `json:"updatedAt"`
+	CompletedAt string     `json:"completedAt,omitempty"`
 }
 
 // CreateStoryVideoRequest is the body of POST /story-videos. Only the plan's id
@@ -112,6 +118,9 @@ type StoryVideoResponse struct {
 type CreateStoryVideoRequest struct {
 	PlanID   string `json:"planId"`
 	Revision int    `json:"revision"`
+	// Music is the background track, or nil for none (the default). The job
+	// keeps the track, its volume and its licence record.
+	Music *MusicChoice `json:"music,omitempty"`
 	// Voice is optional. Empty means the default voice for the plan's language.
 	Voice string `json:"voice,omitempty"`
 	// Voices are the two speakers' voices of a dialogue or a chat (#332), in
@@ -129,6 +138,9 @@ type StoryVideoLimits struct {
 	PerDay     int                 `json:"perDay"`
 	MaxSeconds float64             `json:"maxSeconds"`
 	Voices     map[string][]string `json:"voices"`
+	// Music is nil while background music is off, so the page can offer it
+	// only when the API will accept it.
+	Music *MusicLimits `json:"music,omitempty"`
 }
 
 func (h *APIHandler) storyVideoMaxActive() int {
@@ -195,12 +207,27 @@ func (h *APIHandler) handleGetStoryVideoLimits() events.APIGatewayProxyResponse 
 		PerDay:     h.storyVideosPerDay(),
 		MaxSeconds: storyplan.MaxTotalSeconds,
 		Voices:     voices,
+		Music:      h.storyMusicLimits(),
 	})
 }
 
 // handleStoryVideos routes the story video endpoints other than the public
 // limits one.
 func (h *APIHandler) handleStoryVideos(ctx context.Context, req events.APIGatewayProxyRequest, claims *models.JWTClaims) (events.APIGatewayProxyResponse, error) {
+	// The music endpoints are not job ids: they are intercepted before the
+	// route parser, which would treat "music" as a (malformed) id.
+	if req.Path == "/story-videos/music" || req.Path == "/story-videos/music-upload" {
+		if !storyjob.ValidUserID(claims.UserID) {
+			return errorResponse(http.StatusBadRequest, "INVALID_INPUT", "Your account cannot use this yet"), nil
+		}
+		switch {
+		case req.Path == "/story-videos/music" && req.HTTPMethod == "GET":
+			return h.handleStoryMusicLibrary(ctx, claims.UserID)
+		case req.Path == "/story-videos/music-upload" && req.HTTPMethod == "POST":
+			return h.handleCreateMusicUpload(ctx, req, claims.UserID)
+		}
+		return errorResponse(http.StatusNotFound, "NOT_FOUND", "Route not found"), nil
+	}
 	id, action, ok := storyVideoRoute(req.Path)
 	if !ok {
 		return errorResponse(http.StatusNotFound, "NOT_FOUND", "Route not found"), nil
@@ -254,6 +281,13 @@ func storyVideoView(j storyjob.Job) StoryVideoResponse {
 	}
 	if !storyjob.Terminal(j.Status) {
 		v.DelayedScene = j.DelayedScene
+	}
+	if j.Music != nil {
+		v.Music = &MusicView{
+			Source: j.Music.Source, Title: j.Music.Title, Artist: j.Music.Artist,
+			Attribution: j.Music.Attribution, License: j.Music.License, SourceURL: j.Music.SourceURL,
+			Volume: j.Music.Volume, Warning: j.Music.Warning,
+		}
 	}
 	return v
 }
@@ -527,6 +561,14 @@ func (h *APIHandler) createStoryVideo(ctx context.Context, req events.APIGateway
 		return storyVideoPlanProblem(err), nil
 	}
 
+	// Music. Everything the user can fix is checked before a quota is spent;
+	// the copy under the job's prefix happens after, and before the job is
+	// written, so a failed copy leaves no job behind.
+	musicPlan, musicResp := h.resolveMusic(ctx, claims.UserID, body.Music)
+	if musicResp != nil {
+		return *musicResp, nil
+	}
+
 	// Limits. A read that fails closes the check: no job is made.
 	perDay := h.storyVideosPerDay()
 	recent, err := h.recentStoryVideos(ctx, claims.UserID, now, perDay)
@@ -554,6 +596,12 @@ func (h *APIHandler) createStoryVideo(ctx context.Context, req events.APIGateway
 			maxInt(1, int(storyVideoRetryAfter(recent[0], now).Seconds()))), nil
 	}
 
+	if musicPlan != nil {
+		job.Music, musicResp = h.attachMusic(ctx, musicPlan, claims.UserID, jobID)
+		if musicResp != nil {
+			return *musicResp, nil
+		}
+	}
 	item, err := storyjob.ToItem(job)
 	if err != nil {
 		log.Printf("story_video_encode_failed user=%s job=%s err=%v", claims.UserID, jobID, err)

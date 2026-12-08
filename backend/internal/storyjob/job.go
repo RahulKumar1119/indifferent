@@ -71,7 +71,12 @@ type Job struct {
 	// Speakers are the two speakers\' names, shown on screen, in speaker order.
 	Speakers []string            `json:"speakers,omitempty"`
 	Caption  models.CaptionStyle `json:"caption,omitempty"`
-	Scenes   []Scene             `json:"scenes"`
+	// Music is the background track chosen for the video (#334), with the
+	// licence record as it was at the start. Nil means no music, which is the
+	// default. Key points at the copy made for this job, never at the user's
+	// upload.
+	Music  *Music  `json:"music,omitempty"`
+	Scenes []Scene `json:"scenes"`
 	// TotalSeconds is the video's length, known once every scene is narrated.
 	TotalSeconds float64 `json:"totalSeconds,omitempty"`
 	// OutputKey is the finished MP4 in the assets bucket.
@@ -171,6 +176,13 @@ func JobPrefixes(userID, jobID string) []string {
 // OutputKey is the key of the finished video.
 func OutputKey(userID, jobID string) string {
 	return fmt.Sprintf("%s%s/%s/video.mp4", OutputPrefix, userID, jobID)
+}
+
+// MusicKey is the key of the copy of a job's background music. It sits with
+// the finished video under OutputPrefix, so it is deleted with the video and
+// is never one of the user's temporary uploads.
+func MusicKey(userID, jobID, ext string) string {
+	return fmt.Sprintf("%s%s/%s/music.%s", OutputPrefix, userID, jobID, ext)
 }
 
 // Narration languages. Polly's standard engine has voices for English and
@@ -383,4 +395,22 @@ func NewFormatJob(userID, jobID, planID string, revision int, plan storyplan.Pla
 	job.Language, job.Caption = plan.Language, caption
 	job.CreatedAt, job.UpdatedAt = ts, ts
 	return job, nil
+}
+
+// Music is the background track chosen for a video: where it came from, the
+// file the job owns, the volume the person picked and the licence record as it
+// was when the video was started.
+type Music struct {
+	Source      string  `json:"source"`
+	ID          string  `json:"id,omitempty"`
+	Key         string  `json:"key"`
+	Format      string  `json:"format"`
+	Title       string  `json:"title"`
+	Artist      string  `json:"artist,omitempty"`
+	Attribution string  `json:"attribution,omitempty"`
+	License     string  `json:"license,omitempty"`
+	SourceURL   string  `json:"sourceUrl,omitempty"`
+	Volume      float64 `json:"volume"`
+	// Warning is the label for a track that may not be distributed to users.
+	Warning string `json:"warning,omitempty"`
 }
