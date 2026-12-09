@@ -23,6 +23,19 @@ describe('describeVideoProblem', () => {
     expect(p.message).toContain('choose Aditi');
   });
 
+  it("says the music is the problem, in the API's own words, for every music refusal (#334)", () => {
+    for (const [status, c, m] of [
+      [400, 'MUSIC_NOT_FOUND', 'The music file could not be found. Upload it again.'],
+      [400, 'MUSIC_INVALID', 'The music file is empty. Choose another.'],
+      [400, 'INVALID_MUSIC', 'Choose the music file again'],
+      [413, 'MUSIC_TOO_LARGE', 'The music file is larger than 25 MB. Choose a smaller file.'],
+    ] as const) {
+      const p = describeVideoProblem(httpError(status, c, m), 'make');
+      expect(p.title).withContext(c).toBe("That music can't be used");
+      expect(p.message).withContext(c).toBe(m);
+      expect(p.retryable).withContext(c).toBeFalse();
+    }
+  });
   it('asks to reload when the plan changed, and promises nothing was started', () => {
     const p = describeVideoProblem(httpError(409, 'STALE_REVISION'), 'make');
     expect(p.kind).toBe('stale');

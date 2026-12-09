@@ -87,4 +87,33 @@ describe('StoryVideoService', () => {
       req.flush(null);
     }
   });
+  describe('background music (#334)', () => {
+    it('lists the library and asks for an upload link, both inline', () => {
+      service.musicLibrary().subscribe();
+      const lib = http.expectOne(`${base}/story-videos/music`);
+      expect(lib.request.method).toBe('GET');
+      expect(lib.request.context.get(SUPPRESS_GLOBAL_ERROR)).toBeTrue();
+      lib.flush({ enabled: true, provider: 'x', tracks: [] });
+      service.musicUploadLink({ contentType: 'audio/mpeg', size: 10, fileName: 'music.mp3' }).subscribe();
+      const up = http.expectOne(`${base}/story-videos/music-upload`);
+      expect(up.request.method).toBe('POST');
+      expect(up.request.body).toEqual({ contentType: 'audio/mpeg', size: 10, fileName: 'music.mp3' });
+      expect(up.request.context.get(SUPPRESS_GLOBAL_ERROR)).toBeTrue();
+      up.flush({});
+    });
+
+    it('PUTs the file to the signed link with the signed type, without cookies, and reports progress', () => {
+      const url = 'https://bucket.s3.ap-south-1.amazonaws.com/storyvideo-music/u/1.wav?X-Amz-Signature=abc';
+      const file = new Blob([new Uint8Array(4)], { type: 'audio/x-wav' });
+      service.putMusic({ uploadKey: 'k', uploadUrl: url, contentType: 'audio/wav', expiresIn: 900 }, file).subscribe();
+      const req = http.expectOne(url);
+      expect(req.request.method).toBe('PUT');
+      expect(req.request.body).toBe(file);
+      expect(req.request.headers.get('Content-Type')).toBe('audio/wav');
+      expect(req.request.headers.has('Authorization')).toBeFalse();
+      expect(req.request.withCredentials).toBeFalse();
+      expect(req.request.reportProgress).toBeTrue();
+      req.flush(null);
+    });
+  });
 });

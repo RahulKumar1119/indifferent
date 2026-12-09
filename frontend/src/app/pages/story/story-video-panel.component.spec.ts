@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core
 import { NEW_JOB_CAPTION_STYLE } from '../../shared/caption-style';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import {
+  MUSIC_LIMITS,
   STORY_ICONS,
   VIDEO_LIMITS,
   VideoServiceSpy,
@@ -343,6 +344,74 @@ describe('StoryVideoPanelComponent', () => {
     });
   });
 
+  describe('background music (#334)', () => {
+    const LIBRARY = {
+      enabled: true,
+      provider: 'curated',
+      tracks: [{ id: 'calm-piano', title: 'Calm piano', seconds: 90, attribution: 'Calm piano by A. Player', license: 'CC BY 4.0', sourceUrl: 'https://example.org/calm' }],
+    };
+    const withMusic = { ...VIDEO_LIMITS, music: MUSIC_LIMITS };
+
+    it('offers nothing and sends nothing while music is switched off', async () => {
+      svc.create.and.returnValue(of(video()));
+      await mount();
+      expect(q('music-picker')).toBeNull();
+      make().click();
+      expect(Object.keys(svc.create.calls.argsFor(0)[0])).not.toContain('music');
+    });
+
+    it('starts with no music, and a video made so sends none', async () => {
+      svc.create.and.returnValue(of(video()));
+      await mount({ limits: withMusic });
+      expect(q('music-picker')).toBeTruthy();
+      expect(q<HTMLInputElement>('music-off')!.checked).toBeTrue();
+      expect(text()).toContain('and music if you want it');
+      make().click();
+      expect(Object.keys(svc.create.calls.argsFor(0)[0])).not.toContain('music');
+    });
+
+    it('sends the chosen library track and its volume', async () => {
+      svc.create.and.returnValue(of(video()));
+      svc.musicLibrary.and.returnValue(of(LIBRARY));
+      await mount({ limits: withMusic, revision: 2 });
+      q<HTMLInputElement>('music-library')!.click();
+      await render();
+      el.querySelector<HTMLInputElement>('[data-track="calm-piano"] input')!.click();
+      await render();
+      make().click();
+      expect(svc.create.calls.argsFor(0)[0].music).toEqual({ source: 'library', id: 'calm-piano', volume: 0.25 });
+    });
+
+    it('holds the video back until a file is chosen, and says so', async () => {
+      await mount({ limits: withMusic });
+      q<HTMLInputElement>('music-upload')!.click();
+      await render();
+      expect(make().disabled).toBeTrue();
+      expect(q('blocker')!.textContent).toBe('Choose a music file, or turn music off.');
+      q<HTMLInputElement>('music-off')!.click();
+      await render();
+      expect(make().disabled).toBeFalse();
+      expect(svc.create).not.toHaveBeenCalled();
+    });
+
+    it('shows the music and its credit on a finished video', async () => {
+      await mount({
+        limits: withMusic,
+        videos: [completed({ music: { source: 'library', title: 'Calm piano', attribution: 'Calm piano by A. Player', volume: 0.25 } })],
+      });
+      expect(q('music-fact')!.textContent).toBe('Music: Calm piano');
+      expect(q('music-credit')!.textContent).toContain('Music credit: Calm piano by A. Player');
+    });
+
+    it('titles a failure the music caused by what it is', async () => {
+      await mount({
+        limits: withMusic,
+        videos: [failed({ errorCode: 'MUSIC_INVALID', error: "The music file can't be used: The music file has no sound. Choose another." })],
+      });
+      expect(problem()!.textContent).toContain("The music can't be used");
+      expect(problem()!.textContent).toContain('The music file has no sound.');
+    });
+  });
   describe('when a video cannot be made', () => {
     const attempt = async (error: HttpErrorResponse, o: Mount = {}) => {
       svc.create.and.returnValue(throwError(() => error));

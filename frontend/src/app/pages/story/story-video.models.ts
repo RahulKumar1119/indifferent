@@ -46,6 +46,8 @@ export interface StoryVideo {
   createdAt: string;
   updatedAt: string;
   completedAt?: string;
+  /** The background music the video was made with, when it had any (#334). */
+  music?: MusicView;
 }
 
 export interface StoryVideoList {
@@ -64,6 +66,8 @@ export interface StoryVideoLimits {
   maxSeconds: number;
   /** Narration voices per language code, default first. */
   voices: Record<string, string[]>;
+  /** Present only while background music is switched on (#334). */
+  music?: MusicLimits;
 }
 
 export interface CreateStoryVideoRequest {
@@ -74,6 +78,8 @@ export interface CreateStoryVideoRequest {
   /** A dialogue's or a chat's two voices, in speaker order (#332). */
   voices?: string[];
   caption?: CaptionStyle;
+  /** Background music. Left out for none, which is the default. */
+  music?: MusicChoice;
 }
 
 /** GET /story-videos/{id}/download. The link is short-lived. */
@@ -198,3 +204,74 @@ export function picturesDone(progress: number, total: number): number {
   const done = Math.ceil(((progress - PICTURES_FROM) * total) / (PICTURES_TO - PICTURES_FROM));
   return Math.min(total, Math.max(0, done));
 }
+
+// -----------------------------------------------------------------------------
+// Background music (#334). Mirrors backend/internal/api/storymusic.go.
+
+/** What the page may offer for music. Only in the limits while music is on. */
+export interface MusicLimits {
+  enabled: boolean;
+  /** People may upload their own music. */
+  upload: boolean;
+  /** Content types an upload may be. */
+  formats: string[];
+  maxUploadBytes: number;
+  dailyUploads: number;
+  /** 0 to 1. */
+  defaultVolume: number;
+  /** The library's provider; absent when there is no library. */
+  library?: string;
+}
+/** A library track, as GET /story-videos/music lists it. */
+export interface MusicTrack {
+  id: string;
+  title: string;
+  artist?: string;
+  mood?: string;
+  seconds: number;
+  attribution: string;
+  license: string;
+  sourceUrl: string;
+  /** Set only on a track ordinary users cannot use; only admins see those. */
+  warning?: string;
+}
+export interface MusicLibrary {
+  enabled: boolean;
+  provider: string;
+  tracks: MusicTrack[];
+}
+/** POST /story-videos/music-upload. */
+export interface MusicUploadRequest {
+  contentType: string;
+  size: number;
+  /** Only to tell the format apart when the browser gives no type. We send "music.<ext>", never the real name. */
+  fileName?: string;
+}
+export interface MusicUploadLink {
+  uploadKey: string;
+  uploadUrl: string;
+  /** Must be sent on the PUT exactly as given: it is signed. */
+  contentType: string;
+  expiresIn: number;
+}
+/** The music in a start request. */
+export interface MusicChoice {
+  source: 'upload' | 'library';
+  key?: string;
+  id?: string;
+  /** Above 0, at most 1. */
+  volume: number;
+}
+/** The music a video was made with. The storage key stays on the server. */
+export interface MusicView {
+  source: 'upload' | 'library';
+  title: string;
+  artist?: string;
+  attribution?: string;
+  license?: string;
+  sourceUrl?: string;
+  volume: number;
+  warning?: string;
+}
+/** Failures that choosing other music can fix. */
+export const MUSIC_ERROR_CODES: readonly string[] = ['MUSIC_UNAVAILABLE', 'MUSIC_INVALID'];

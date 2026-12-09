@@ -140,6 +140,7 @@ export class TermsComponent implements OnInit {
         'You keep ownership of what you upload, and of the transcripts, clips and videos made from it.',
         'You give us permission to store and process your content, and to pass it to the service providers named in the privacy policy, only to run the tools for you.',
         'You are responsible for having the rights to everything you upload, including footage, music, scripts, and recordings of other people. Do not upload content you are not allowed to copy or process.',
+        'Background music in a Story video is your choice and your responsibility. If you upload music, you confirm you have the right to use it in the video and wherever you publish the video. Sites such as YouTube may claim, mute or remove a video whose music you do not have the rights to.',
         'The stories you write for Story videos are yours, and so are the plan, narration and video made from them. The photos and clips inside a story video are not: see “Pictures and clips from other libraries”.',
       ],
     },

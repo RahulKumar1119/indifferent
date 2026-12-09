@@ -107,6 +107,9 @@ describe('legal date', () => {
   it('is not older than the welcome email for every account added to the privacy policy (#370, 2026-12-03)', () => {
     expect(LEGAL_LAST_UPDATED >= '2026-12-03').toBeTrue();
   });
+  it('is not older than background music for Story videos in the privacy policy and terms (#334, 2026-12-08)', () => {
+    expect(LEGAL_LAST_UPDATED >= '2026-12-08').toBeTrue();
+  });
 
   it('reads as a long date in English', () => {
     expect(legalUpdatedLabel()).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);

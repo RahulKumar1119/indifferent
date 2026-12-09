@@ -174,6 +174,11 @@ describe('TermsComponent', () => {
     expect(page.querySelector('a[href="/privacy"]')).not.toBeNull();
   });
 
+  it('makes the person responsible for the rights to the music they add to a Story video (#334)', () => {
+    const text = render().textContent!;
+    expect(text).toContain('If you upload music, you confirm you have the right to use it in the video and wherever you publish the video');
+    expect(text).toContain('may claim, mute or remove a video');
+  });
   it('sets its own title and canonical URL', () => {
     render();
 

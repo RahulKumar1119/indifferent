@@ -1,9 +1,13 @@
+import { HttpClient, HttpEvent, HttpHeaders } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import { INLINE_ERRORS } from './story-plan.service';
 import {
   CreateStoryVideoRequest,
+  MusicLibrary,
+  MusicUploadLink,
+  MusicUploadRequest,
   StoryVideo,
   StoryVideoDownload,
   StoryVideoLimits,
@@ -18,6 +22,7 @@ import {
 @Injectable({ providedIn: 'root' })
 export class StoryVideoService {
   private readonly api = inject(ApiService);
+  private readonly http = inject(HttpClient);
 
   /** What the page may offer. Public, so it answers even when signed out. */
   getLimits(): Observable<StoryVideoLimits> {
@@ -61,5 +66,27 @@ export class StoryVideoService {
       true,
       INLINE_ERRORS(),
     );
+  }
+  /** The music tracks this person may choose (#334). Signed in. */
+  musicLibrary(): Observable<MusicLibrary> {
+    return this.api.get<MusicLibrary>('/story-videos/music', undefined, true, INLINE_ERRORS());
+  }
+  /** A short-lived link to upload one music file to. Spends one of the day's uploads. */
+  musicUploadLink(request: MusicUploadRequest): Observable<MusicUploadLink> {
+    return this.api.post<MusicUploadLink>('/story-videos/music-upload', request, true, INLINE_ERRORS());
+  }
+  /**
+   * Sends the file straight to storage. The content type and the size are part
+   * of the signature, so the type is set here exactly as the API gave it rather
+   * than left to the browser. No cookies and no bearer token go with it.
+   */
+  putMusic(link: MusicUploadLink, file: Blob): Observable<HttpEvent<unknown>> {
+    return this.http.put(link.uploadUrl, file, {
+      headers: new HttpHeaders({ 'Content-Type': link.contentType }),
+      withCredentials: false,
+      reportProgress: true,
+      observe: 'events',
+      context: INLINE_ERRORS(),
+    });
   }
 }

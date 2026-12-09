@@ -22,11 +22,14 @@ import { StoryPlanProblem } from './story-plan-problem';
 import { StoryProblemComponent } from './story-problem.component';
 import { StoryFormat } from './story-plan.models';
 import { StoryVideoOptionsComponent, VideoOptions } from './story-video-options.component';
+import { StoryMusicPickerComponent } from './story-music-picker.component';
+import { MusicState, musicBlocker, musicChoiceOf, musicOff } from './story-music';
 import { CaptionPreference } from '../../shared/caption-preference.service';
 import { captionPayload, withSavedStyle } from '../../shared/caption-style';
 import { StoryVideoProgressComponent } from './story-video-progress.component';
 import { VideoContext, describeVideoProblem } from './story-video-problem';
 import {
+  MUSIC_ERROR_CODES,
   PICTURE_ERROR_CODES,
   StoryVideo,
   StoryVideoLimits,
@@ -71,7 +74,7 @@ const DANGER = 'ui-btn ui-btn--danger';
   selector: 'app-story-video-panel',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, NgTemplateOutlet, LucideDynamicIcon, PostCopyComponent, StoryProblemComponent, StoryVideoOptionsComponent, StoryVideoProgressComponent],
+  imports: [DatePipe, NgTemplateOutlet, LucideDynamicIcon, PostCopyComponent, StoryProblemComponent, StoryMusicPickerComponent, StoryVideoOptionsComponent, StoryVideoProgressComponent],
   styles: [`
     :host { display: block; }
     .video { scroll-margin-top: calc(56px + var(--space-md)); display: flex; flex-direction: column; gap: var(--space-md); padding-top: var(--space-lg); border-top: 1px solid var(--color-rule); font-family: var(--font-body); color: var(--color-ink); }
@@ -243,8 +246,8 @@ const DANGER = 'ui-btn ui-btn--danger';
       <div class="ui-card card" data-testid="make-form">
         @if (view() === 'form') {
           <p class="lead">
-            Choose a voice and how the captions look, then make the video from this plan. It can take a few minutes. You
-            can leave this page and come back.
+            Choose a voice and how the captions look{{ musicLimits() ? ', and music if you want it' : '' }}, then make the
+            video from this plan. It can take a few minutes. You can leave this page and come back.
           </p>
         } @else if (view() === 'done') {
           <h3>Make another version</h3>
@@ -263,6 +266,11 @@ const DANGER = 'ui-btn ui-btn--danger';
             [disabled]="making()"
             (valueChange)="options.set($event)"
           />
+        }
+        @if (musicLimits(); as ml) {
+          @if (music(); as ms) {
+            <app-story-music-picker class="wide" [limits]="ml" [value]="ms" [disabled]="making()" (valueChange)="music.set($event)" />
+          }
         }
 
         @if (reason()) {
@@ -318,7 +326,19 @@ const DANGER = 'ui-btn ui-btn--danger';
           <span>{{ v.voice }} voice</span>
           <span aria-hidden="true"> · </span>
           <span>{{ caption(v) }} captions</span>
+          @if (v.music) {
+            <span aria-hidden="true"> · </span>
+            <span data-testid="music-fact">Music: {{ v.music.title }}</span>
+          }
         </p>
+        @if (v.music?.attribution) {
+          <p class="made" data-testid="music-credit">
+            Music credit: {{ v.music.attribution }}
+            @if (v.music.warning) {
+              <strong> {{ v.music.warning }}</strong>
+            }
+          </p>
+        }
         <p class="made">
           Made {{ v.completedAt || v.createdAt | date: 'd MMM y, h:mm a' }}.
           @if (isStale(v)) {
@@ -490,8 +510,16 @@ export class StoryVideoPanelComponent implements OnDestroy {
   /** What stops a video being made now: the page's reason, or a language no voice can read. */
   protected readonly reason = computed(() => {
     if (this.blocker()) return this.blocker();
-    return this.voices().length === 0 ? 'Narration is available in English and Hindi. This story is in another language.' : '';
+    if (this.voices().length === 0) return 'Narration is available in English and Hindi. This story is in another language.';
+    return this.musicLimits() ? musicBlocker(this.music()) : '';
   });
+  /** What may be offered for music (#334); null while music is switched off. */
+  protected readonly musicLimits = computed(() => {
+    const m = this.limits()?.music;
+    return m?.enabled ? m : null;
+  });
+  /** The music picker's state, kept here so it survives the form being drawn again. */
+  protected readonly music = signal<MusicState | null>(null);
   /**
    * True when the form is what the person needs next: nothing is being made,
    * no video is finished, and a voice exists for the story's language. The page
@@ -596,6 +624,7 @@ export class StoryVideoPanelComponent implements OnDestroy {
       this.service.getLimits().subscribe({
         next: (l) => {
           if (l && typeof l.perDay === 'number') this.limits.set(l);
+          if (l?.music?.enabled && !this.music()) this.music.set(musicOff(l.music.defaultVolume));
           this.pickDefaultVoice();
         },
         error: () => this.pickDefaultVoice(),
@@ -724,9 +753,11 @@ export class StoryVideoPanelComponent implements OnDestroy {
     this.making.set(true);
     const { voice, caption } = this.options();
     const voices = this.speakerVoices();
-    const request = voices.length
+    const base = voices.length
       ? { planId: this.planId(), revision: this.revision(), voice: voices[0], voices, caption: captionPayload(caption) }
       : { planId: this.planId(), revision: this.revision(), voice, caption: captionPayload(caption) };
+    const music = this.musicLimits() ? musicChoiceOf(this.music()) : null;
+    const request = music ? { ...base, music } : base;
     this.requests.push(
       this.service.create(request).subscribe({
         next: (v) => {
@@ -968,6 +999,7 @@ export class StoryVideoPanelComponent implements OnDestroy {
 }
 
 function failureTitle(v: StoryVideo | null): string {
+  if (v?.errorCode && MUSIC_ERROR_CODES.includes(v.errorCode)) return "The music can't be used";
   switch (v?.errorCode) {
     case 'TIMED_OUT':
       return 'The video took too long';
