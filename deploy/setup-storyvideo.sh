@@ -265,14 +265,26 @@ def main():
                 return f["And"].get("Prefix", "")
             return ""  # a tag, a size, or no filter at all: not limited to a prefix
 
-        acts = ("Expiration", "NoncurrentVersionExpiration", "Transition", "Transitions", "NoncurrentVersionTransitions")
+        # The owner accepted (Dec 2026) that versions which are no longer
+        # current may be removed after 180 days or more (SEC-02's
+        # ExpireOldVersions). A shorter window, or anything that expires or
+        # moves a current object, is still a conflict.
+        MIN_NONCURRENT_DAYS = 180
+        def reaches_videos(rule):
+            e = rule.get("Expiration") or {}
+            if "Days" in e or "Date" in e:
+                return True
+            if any(k in rule for k in ("Transition", "Transitions", "NoncurrentVersionTransitions")):
+                return True
+            n = rule.get("NoncurrentVersionExpiration")
+            return n is not None and n.get("NoncurrentDays", 0) < MIN_NONCURRENT_DAYS
         conflicts = []
         for r in rules:
             if r.get("ID") in mine_ids or r.get("Status") != "Enabled":
                 continue
             p = prefix_of(r)
             # Could this rule reach a key under the output prefix?
-            if (out.startswith(p) or p.startswith(out)) and any(k in r for k in acts):
+            if (out.startswith(p) or p.startswith(out)) and reaches_videos(r):
                 conflicts.append("%s (prefix %r)" % (r.get("ID", "<no id>"), p))
         if conflicts:
             sys.stderr.write(

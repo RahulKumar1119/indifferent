@@ -380,6 +380,9 @@ class Lifecycle(Base):
             "an and filter": {"ID": "a", "Status": "Enabled", "Filter": {"And": {"Prefix": "", "Tags": [{"Key": "k", "Value": "v"}]}}, "Expiration": {"Days": 30}},
             "noncurrent versions only": {"ID": "n", "Status": "Enabled", "Filter": {"Prefix": ""}, "NoncurrentVersionExpiration": {"NoncurrentDays": 5}},
             "a move to cold storage": {"ID": "g", "Status": "Enabled", "Filter": {"Prefix": ""}, "Transitions": [{"Days": 30, "StorageClass": "GLACIER"}]},
+            "old versions after 179 days": {"ID": "n2", "Status": "Enabled", "Filter": {"Prefix": ""}, "NoncurrentVersionExpiration": {"NoncurrentDays": 179}},
+            "old versions moved to cold storage": {"ID": "nt", "Status": "Enabled", "Filter": {"Prefix": ""}, "NoncurrentVersionTransitions": [{"NoncurrentDays": 30, "StorageClass": "GLACIER"}]},
+            "a delete-marker rule that also expires by date": {"ID": "d", "Status": "Enabled", "Filter": {"Prefix": ""}, "Expiration": {"Date": "2027-01-01T00:00:00Z"}},
         }
         for name, rule in risky.items():
             for mode in ([], ["--apply"]):
@@ -399,6 +402,9 @@ class Lifecycle(Base):
             {"ID": "off", "Status": "Disabled", "Filter": {"Prefix": ""}, "Expiration": {"Days": 3}},
             {"ID": "abort-only", "Status": "Enabled", "Filter": {"Prefix": ""}, "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7}},
             {"ID": "shorts", "Status": "Enabled", "Filter": {"Prefix": "shorts/"}, "Expiration": {"Days": 3}},
+            # SEC-02's rule as it is live: delete markers, and old versions after 180 days.
+            {"ID": "ExpireOldVersions", "Status": "Enabled", "Filter": {"Prefix": ""},
+             "Expiration": {"ExpiredObjectDeleteMarker": True}, "NoncurrentVersionExpiration": {"NoncurrentDays": 180}},
         ]
         w = base_world()
         w["lifecycle"]["Rules"] += safe
