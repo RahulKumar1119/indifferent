@@ -59,6 +59,7 @@ export const INDEXED_ROUTES = [
   '/features/merge-video',
   '/features/video-to-gif',
   '/blog',
+  '/whats-new',
 ];
 
 /** Public pages that render but carry a noindex tag: the sign-in form, and the

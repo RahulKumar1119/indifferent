@@ -93,8 +93,18 @@ describe('WhatsNewComponent', () => {
     expect(el.querySelectorAll('[data-testid="list"] > li').length).toBe(2);
   });
 
-  it('is kept out of search results', () => {
+  it('puts the list in search results, with its own canonical address and a description', () => {
     setup(null);
+    expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('index, follow');
+    expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://indifferent.fun/whats-new/');
+    expect(document.querySelector('meta[name="description"]')?.getAttribute('content')).toContain('release by release');
+    expect(document.title).toBe("What's new | Indifferent");
+  });
+  it('keeps a single release out of search results: it is not prerendered', () => {
+    setup('v1.11.0');
     expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toContain('noindex');
+    // A version looks like a file name ("v1.11.0"), so the site's address rule
+    // (shared/site-url.ts) leaves it without a trailing slash, as its links do.
+    expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://indifferent.fun/whats-new/v1.11.0');
   });
 });

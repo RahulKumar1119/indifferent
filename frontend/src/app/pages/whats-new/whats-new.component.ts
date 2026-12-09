@@ -3,7 +3,8 @@ import { DatePipe } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PublicHeaderComponent } from '../../shared/components/public-header/public-header.component';
 import { SiteFooterComponent } from '../../shared/components/site-footer/site-footer.component';
-import { ROBOTS_NOINDEX, setRobots } from '../../shared/seo';
+import { ROBOTS_INDEX, ROBOTS_NOINDEX, setCanonical, setPageSeo, setRobots } from '../../shared/seo';
+import { siteUrl } from '../../shared/site-url';
 import { ReleaseNote, WhatsNewService } from './whats-new.service';
 
 type State = 'loading' | 'ready' | 'error';
@@ -130,11 +131,9 @@ export class WhatsNewComponent implements OnInit {
   readonly selected = computed(() => this.notes().find((n) => n.version === this.version()) ?? null);
 
   ngOnInit(): void {
-    // In-app updates, not a landing page: kept out of search results.
-    setRobots(this.document, ROBOTS_NOINDEX);
     this.route.paramMap.subscribe((p) => {
       this.version.set(p.get('version'));
-      this.setTitle();
+      this.setSeo();
     });
     this.fetch();
   }
@@ -145,14 +144,32 @@ export class WhatsNewComponent implements OnInit {
       next: (list) => {
         this.notes.set(list);
         this.state.set('ready');
-        this.setTitle();
+        this.setSeo();
       },
       error: () => this.state.set('error'),
     });
   }
 
-  private setTitle(): void {
+  /**
+   * The list is a public page in search results and the sitemap; it is
+   * prerendered with the releases in it. A single release's page is built from
+   * live data that is not known when the site is built, so it is not prerendered
+   * and stays out of search results.
+   */
+  private setSeo(): void {
+    const v = this.version();
+    if (!v) {
+      setPageSeo(this.document, {
+        title: "What's new | Indifferent",
+        description: 'What changed in Indifferent, release by release: new tools, features and fixes, with the date of each release.',
+        canonical: siteUrl('/whats-new'),
+      });
+      setRobots(this.document, ROBOTS_INDEX);
+      return;
+    }
     const r = this.selected();
     this.document.title = r ? `${r.title} (${r.version}) | What's new | Indifferent` : "What's new | Indifferent";
+    setCanonical(this.document, siteUrl(`/whats-new/${v}`));
+    setRobots(this.document, ROBOTS_NOINDEX);
   }
 }

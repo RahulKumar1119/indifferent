@@ -19,6 +19,31 @@ import { prerenderRoutes } from './site-routes.mjs';
 
 const DIST = resolve(process.argv[2] ?? 'dist/frontend/browser');
 const PORT = 4329;
+// The API the production build calls (environment.production.ts). The page
+// asks it for What's New; the API only answers the real site's origin, so this
+// script reads the list itself and hands it to the page (#370).
+// PRERENDER_API changes where the list is read from, for a local test.
+const API = 'https://api.indifferent.fun';
+const READ_FROM = (process.env.PRERENDER_API ?? API).replace(/\/$/, '');
+const API_ANSWERS = {};
+
+/** Reads one public API answer once, for the pages that need it. A failure is
+ * a warning, not a failed build: the page then shows an empty list until the
+ * app loads the real one in the visitor's browser. */
+async function apiAnswer(path) {
+  if (!(path in API_ANSWERS)) {
+    try {
+      const res = await fetch(READ_FROM + path, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      API_ANSWERS[path] = await res.text();
+      JSON.parse(API_ANSWERS[path]);
+    } catch (err) {
+      console.warn(`  WARNING: could not read ${READ_FROM}${path} (${err.message}); the page is saved with an empty list`);
+      API_ANSWERS[path] = JSON.stringify({ announcements: [] });
+    }
+  }
+  return API_ANSWERS[path];
+}
 
 // Public routes come from one shared list, so the sitemap, the prerender and the
 // SEO checks cannot drift apart. Journal articles are read from articles.json.
@@ -76,7 +101,14 @@ async function prerenderRoute(browser, base, route) {
     });
     // Decorative subresources only slow the render and can flake offline builds.
     await page.setRequestInterception(true);
+    const whatsNew = await apiAnswer('/whats-new');
     page.on('request', (req) => {
+      const u = new URL(req.url());
+      if (u.origin === API && u.pathname === '/whats-new') {
+        const cors = { 'access-control-allow-origin': `http://localhost:${PORT}`, 'access-control-allow-credentials': 'true' };
+        if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers: { ...cors, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET' } });
+        return req.respond({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: whatsNew });
+      }
       const type = req.resourceType();
       if (type === 'image' || type === 'media' || type === 'font') return req.abort();
       return req.continue();
@@ -111,6 +143,7 @@ async function prerenderRoute(browser, base, route) {
     if (/googletagmanager|googlesyndication/.test(html)) throw new Error('a Google script was saved into the prerendered page');
     if (html.includes(`localhost:${PORT}`)) throw new Error(`the saved page still points at the local prerender server (localhost:${PORT})`);
     if (errors.length > 0) throw new Error(errors[0]);
+    if (route === '/whats-new' && (html.includes('data-testid="retry"') || !/data-testid="(list|empty)"/.test(html))) throw new Error("What's New was saved without its list");
 
     const outDir = route === '/' ? DIST : join(DIST, route);
     mkdirSync(outDir, { recursive: true });
