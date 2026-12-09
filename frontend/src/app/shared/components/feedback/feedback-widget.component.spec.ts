@@ -5,6 +5,7 @@ import { provideRouter } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { AuthService } from '../../../core/services/auth.service';
 import { FeedbackWidgetComponent } from './feedback-widget.component';
+import { clientDetails } from './feedback.service';
 
 describe('FeedbackWidgetComponent', () => {
   let fixture: ComponentFixture<FeedbackWidgetComponent>;
@@ -97,7 +98,15 @@ describe('FeedbackWidgetComponent', () => {
 
     const req = http.expectOne(url);
     expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ type: 'feature', message: 'Please add a trim tool', email: '', page: '/', website: '' });
+    const { client, ...rest } = req.request.body;
+    expect(rest).toEqual({ type: 'feature', message: 'Please add a trim tool', email: '', page: '/', website: '' });
+    // What the browser says about itself, in the shapes the API accepts.
+    expect(client.screen).toMatch(/^\d+x\d+$/);
+    expect(client.viewport).toMatch(/^\d+x\d+$/);
+    expect(client.language).toBe(navigator.language);
+    expect(client.timeZone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(['light', 'dark']).toContain(client.theme);
+    expect(Object.keys(client).sort()).toEqual(['language', 'screen', 'theme', 'timeZone', 'viewport']);
     // Still not a success while the request is open.
     expect(fixture.nativeElement.textContent).not.toContain('Thank you');
     req.flush({ status: 'sent' });
@@ -187,4 +196,19 @@ describe('FeedbackWidgetComponent', () => {
     expect(document.activeElement).toBe(el('.fab'));
     flush();
   }));
+});
+
+describe('clientDetails', () => {
+  it('reads the theme from the page and the sizes from the window', () => {
+    const fake = {
+      screen: { width: 390, height: 844 },
+      innerWidth: 390,
+      innerHeight: 700,
+      navigator: { language: 'hi-IN' },
+      document: { documentElement: { classList: { contains: (c: string) => c === 'dark' } } },
+    } as unknown as Window;
+    expect(clientDetails(fake)).toEqual(jasmine.objectContaining({ screen: '390x844', viewport: '390x700', language: 'hi-IN', theme: 'dark' }));
+    const light = { ...fake, document: { documentElement: { classList: { contains: () => false } } } } as unknown as Window;
+    expect(clientDetails(light).theme).toBe('light');
+  });
 });

@@ -131,6 +131,9 @@ func (h *APIHandler) handleFeedback(ctx context.Context, req events.APIGatewayPr
 		// Website is the honeypot. The form hides it; a person leaves it empty
 		// and a form-filling script does not.
 		Website string `json:"website"`
+		// Client is what the browser says about itself. It is read leniently:
+		// a wrong shape drops the details, it never refuses the message.
+		Client json.RawMessage `json:"client"`
 	}
 	if err := json.Unmarshal([]byte(req.Body), &in); err != nil {
 		return errorResponse(http.StatusBadRequest, "INVALID_BODY", "Invalid request body"), nil
@@ -155,8 +158,8 @@ func (h *APIHandler) handleFeedback(ctx context.Context, req events.APIGatewayPr
 	}
 
 	// The sender may be signed in. A missing or bad token is not an error: the
-	// form is open to everyone. Only the user id is read, to help find the
-	// account; the reply address is whatever the form carries.
+	// form is open to everyone. The user id is used to add a short summary of
+	// the account to the email; the reply address is whatever the form carries.
 	userID := ""
 	if claims, err := h.extractAndValidateToken(req); err == nil && claims != nil {
 		userID = claims.UserID
@@ -170,14 +173,24 @@ func (h *APIHandler) handleFeedback(ctx context.Context, req events.APIGatewayPr
 		return quotaExceeded(quotaFeedback, retryAfter), nil
 	}
 
-	err := h.Feedback.SendFeedback(ctx, notifier.Feedback{
+	var clientIn feedbackClientIn
+	if len(in.Client) > 0 {
+		_ = json.Unmarshal(in.Client, &clientIn)
+	}
+	fb := notifier.Feedback{
 		Type:       in.Type,
 		Message:    message,
 		ReplyEmail: replyEmail,
 		Page:       cleanPage(in.Page),
 		UserID:     userID,
 		At:         time.Now(),
-	})
+		RequestID:  req.RequestContext.RequestID,
+		Client:     feedbackClient(req, clientIn),
+	}
+	if userID != "" {
+		fb.Account, fb.AccountError = h.feedbackAccount(ctx, userID)
+	}
+	err := h.Feedback.SendFeedback(ctx, fb)
 	if err != nil {
 		// A failed send must not use up the sender's allowance. Log what kind of
 		// failure it was and nothing else: the error text can contain addresses.

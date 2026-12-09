@@ -229,6 +229,13 @@ describe('PrivacyComponent', () => {
     expect(text).toContain('Music you upload for a Story video but do not use in one is deleted after 7 days');
     expect(text).toContain('stays as long as the video does, and is deleted with it');
   });
+  it('says what a feedback message carries and that it is emailed, not kept', () => {
+    const text = render().textContent!;
+    expect(text).toContain('Feedback you send with the Feedback button');
+    expect(text).toContain('browser and version, screen and window size, language, time zone and light or dark theme');
+    expect(text).toContain('If you are signed in, it also names your account and adds a short summary of it');
+    expect(text).toContain('It is emailed to our support address and not kept on the site.');
+  });
   it('gives a contact address and opens external links safely', () => {
     const page = render();
 

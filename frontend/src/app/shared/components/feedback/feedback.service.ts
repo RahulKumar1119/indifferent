@@ -17,6 +17,37 @@ export interface FeedbackPayload {
   page: string;
   /** Honeypot: always empty for a person. */
   website: string;
+  /** About the browser, to help with bug reports. Shown in the privacy policy. */
+  client?: FeedbackClient;
+}
+
+export interface FeedbackClient {
+  /** "390x844" */
+  screen: string;
+  /** "390x700" */
+  viewport: string;
+  /** "en-IN" */
+  language: string;
+  /** "Asia/Kolkata" */
+  timeZone: string;
+  theme: 'light' | 'dark';
+}
+
+/** What the browser says about itself. Every value is checked again by the API. */
+export function clientDetails(win: Window = window): FeedbackClient {
+  let timeZone = '';
+  try {
+    timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+  } catch {
+    timeZone = '';
+  }
+  return {
+    screen: `${win.screen.width}x${win.screen.height}`,
+    viewport: `${win.innerWidth}x${win.innerHeight}`,
+    language: win.navigator.language ?? '',
+    timeZone,
+    theme: win.document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+  };
 }
 
 /** POST /feedback. The API checks everything again; nothing here is trusted. */

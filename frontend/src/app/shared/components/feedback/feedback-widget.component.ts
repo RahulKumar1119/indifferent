@@ -7,7 +7,7 @@ import { ApiService } from '../../../core/services/api.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { SUPPRESS_GLOBAL_ERROR } from '../../../core/interceptors/error.interceptor';
 import { UserProfile } from '../../models/user-profile.model';
-import { FEEDBACK_MAX_LENGTH, FeedbackService, FeedbackType } from './feedback.service';
+import { FEEDBACK_MAX_LENGTH, FeedbackService, FeedbackType, clientDetails } from './feedback.service';
 
 type SendState = 'idle' | 'sending' | 'sent' | 'failed';
 
@@ -230,6 +230,7 @@ export class FeedbackWidgetComponent {
         email: this.email().trim(),
         page: this.currentPath(),
         website: this.website(),
+        client: clientDetails(),
       })
       .subscribe({
         next: () => {
