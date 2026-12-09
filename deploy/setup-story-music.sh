@@ -125,6 +125,11 @@ def prefix_of(rule):
         return f["And"].get("Prefix", "")
     return ""  # a tag, a size or no filter: it may cover any object
 
+def expires_current(rule):
+    # Removing an expired delete marker, or expiring versions that are no
+    # longer current, never touches an object anyone can read.
+    e = rule.get("Expiration") or {}
+    return "Days" in e or "Date" in e
 # A rule that reaches outside its own prefix must not expire these objects, and
 # no rule may shorten or lengthen their 7 days.
 for r in rules:
@@ -133,11 +138,11 @@ for r in rules:
     p = prefix_of(r)
     if p and prefix.startswith(p):
         raise SystemExit("REFUSE an existing rule %s (prefix %r) also covers %s" % (r.get("ID"), p, prefix))
-    if not p and any(k in r for k in ("Expiration", "Transition", "Transitions", "NoncurrentVersionTransitions")):
+    if not p and (expires_current(r) or any(k in r for k in ("Transition", "Transitions", "NoncurrentVersionTransitions"))):
         raise SystemExit("REFUSE an existing rule %s applies to the whole bucket, which includes %s" % (r.get("ID"), prefix))
-    if p != out and out.startswith(p) and "Expiration" in r:
+    if p != out and out.startswith(p) and expires_current(r):
         raise SystemExit("REFUSE an existing rule %s expires finished videos under %s" % (r.get("ID"), out))
-    if p != work and work.startswith(p) and "Expiration" in r:
+    if p != work and work.startswith(p) and expires_current(r):
         raise SystemExit("REFUSE an existing rule %s expires working files under %s" % (r.get("ID"), work))
 want = [
     {

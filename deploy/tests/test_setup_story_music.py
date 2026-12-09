@@ -179,6 +179,24 @@ class SetupStoryMusicTest(unittest.TestCase):
         self.assertIn("whole bucket", p.stdout + p.stderr)
         self.assertFalse(any(c[1] == "put-bucket-lifecycle-configuration" for c in self.calls()))
 
+    def test_the_bucket_wide_old_version_cleanup_is_not_a_reason_to_refuse(self):
+        # SEC-02's rule (deploy/setup-version-cleanup.sh) only removes expired
+        # delete markers and versions that are no longer current.
+        world = base_world()
+        world["lifecycle"]["Rules"].append({"ID": "ExpireOldVersions", "Status": "Enabled", "Filter": {"Prefix": ""},
+                                             "Expiration": {"ExpiredObjectDeleteMarker": True}, "NoncurrentVersionExpiration": {"NoncurrentDays": 180}})
+        p = self.run_script("--apply", world=world)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        rules = {r["ID"]: r for r in self.read_world()["lifecycle"]["Rules"]}
+        self.assertIn("ExpireOldVersions", rules)
+        self.assertEqual(rules["story-music-upload-expiry"]["Expiration"], {"Days": 7})
+    def test_a_bucket_wide_rule_with_a_date_is_refused(self):
+        world = base_world()
+        world["lifecycle"]["Rules"].append({"ID": "dated", "Status": "Enabled", "Filter": {"Prefix": ""}, "Expiration": {"Date": "2027-01-01T00:00:00Z"}})
+        p = self.run_script("--apply", world=world)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("whole bucket", p.stdout + p.stderr)
+        self.assertFalse(any(c[1] == "put-bucket-lifecycle-configuration" for c in self.calls()))
     def test_a_rule_for_the_upload_prefix_with_a_shorter_life_is_refused(self):
         world = base_world()
         world["lifecycle"]["Rules"].append({"ID": "someone-elses", "Status": "Enabled", "Filter": {"Prefix": "storyvideo-music/"}, "Expiration": {"Days": 1}})
