@@ -16,6 +16,7 @@ import {
   serviceSpy,
   settle,
 } from './story-plan-fixtures.spec';
+import { WITHOUT_EMAIL_BANNER } from '../../shared/components/email-confirm-banner/email-confirm-banner-stub.spec';
 
 describe('StoryPlanPageComponent', () => {
   let service: ServiceSpy;
@@ -27,6 +28,7 @@ describe('StoryPlanPageComponent', () => {
 
   async function create(): Promise<void> {
     TestBed.overrideComponent(StoryPlanPageComponent, { remove: { imports: [NavbarComponent] }, add: { imports: [NavbarStub] } });
+    TestBed.overrideComponent(StoryPlanPageComponent, WITHOUT_EMAIL_BANNER);
     await TestBed.configureTestingModule({
       imports: [StoryPlanPageComponent],
       providers: [provideRouter([]), { provide: StoryPlanService, useValue: service }, STORY_ICONS],
@@ -259,6 +261,31 @@ describe('StoryPlanPageComponent', () => {
       await write(STORY);
       await submit();
       expect(problem()!.textContent).toContain('Your story is still here');
+    });
+  });
+
+  describe('an account whose email is not confirmed yet (#403)', () => {
+    beforeEach(() => create());
+    it('says to confirm the email, offers no retry, and sends nothing more however often it is pressed', async () => {
+      service.create.and.returnValue(throwError(() => httpError(403, 'EMAIL_NOT_VERIFIED', 'Confirm your email address first.')));
+      await write(STORY);
+      await submit();
+      expect(problem()!.textContent).toContain('Confirm your email first');
+      expect(problem()!.textContent).toContain('Send the email again');
+      expect(problem()!.textContent).not.toContain('Try again in a moment');
+      for (let i = 0; i < 5; i++) await submit();
+      expect(service.create).toHaveBeenCalledTimes(1);
+      expect(problem()!.textContent).toContain('Confirm your email first');
+    });
+    it('shows the confirm-email banner on the page', () => {
+      expect(el.querySelector('[data-testid="email-banner"]')).toBeTruthy();
+    });
+    it('still lets other failures be tried again', async () => {
+      service.create.and.returnValue(throwError(() => httpError(504, 'PLAN_TIMEOUT')));
+      await write(STORY);
+      await submit();
+      await submit();
+      expect(service.create).toHaveBeenCalledTimes(2);
     });
   });
 });

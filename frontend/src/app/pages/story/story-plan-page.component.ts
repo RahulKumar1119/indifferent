@@ -22,6 +22,8 @@ import { FORMAT_OPTIONS, formatOption, hasSpeakers, isVerbatim, parseConversatio
 import { StoryFormatPreviewComponent } from './story-format-preview.component';
 import { StoryPlanService } from './story-plan.service';
 import { StoryProblemComponent } from './story-problem.component';
+import { EmailConfirmBannerComponent } from '../../shared/components/email-confirm-banner/email-confirm-banner.component';
+import { isEmailNotVerified } from '../../shared/email-gate';
 
 /**
  * Story2Shorts, step one: paste a story, get a plan. The planner is slow
@@ -32,7 +34,7 @@ import { StoryProblemComponent } from './story-problem.component';
   selector: 'app-story-plan-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, LucideDynamicIcon, NavbarComponent, StoryProblemComponent, StoryFormatPreviewComponent],
+  imports: [DecimalPipe, LucideDynamicIcon, NavbarComponent, StoryProblemComponent, StoryFormatPreviewComponent, EmailConfirmBannerComponent],
   styles: [`
     :host { display: block; }
     .narrow { width: min(48rem, 100%); }
@@ -68,6 +70,7 @@ import { StoryProblemComponent } from './story-problem.component';
     <div class="ui-app">
       <app-navbar></app-navbar>
       <main id="main" class="ui-app-main narrow hm" [class.with-preview]="verbatim()">
+        <app-email-confirm-banner />
         <div>
           <h1 class="ui-h1">Turn a story into a video plan</h1>
           <p class="ui-lead" data-testid="lead">
@@ -246,6 +249,8 @@ export class StoryPlanPageComponent implements OnInit, OnDestroy {
   );
 
   private subs: Subscription[] = [];
+  /** The refusal that says the email is not confirmed; set once, it stops further requests. */
+  private emailHeld: unknown = null;
 
   ngOnInit(): void {
     setPageSeo(this.document, {
@@ -293,6 +298,11 @@ export class StoryPlanPageComponent implements OnInit, OnDestroy {
   protected onSubmit(event: Event): void {
     event.preventDefault();
     if (this.planning()) return;
+    // The account must confirm its email first; asking again would only be refused again (#403).
+    if (this.emailHeld) {
+      this.problem.set(describeProblem(this.emailHeld, 'create'));
+      return;
+    }
 
     const { minStoryChars: min, maxStoryChars: max } = this.limits();
     const n = this.chars();
@@ -332,6 +342,7 @@ export class StoryPlanPageComponent implements OnInit, OnDestroy {
         error: (err) => {
           // The story stays in the box.
           this.planning.set(false);
+          if (isEmailNotVerified(err)) this.emailHeld = err;
           this.problem.set(describeProblem(err, 'create'));
         },
       }),

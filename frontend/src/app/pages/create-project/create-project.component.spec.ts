@@ -1,14 +1,15 @@
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Router, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { provideLucideIcons, LucideArrowRight, LucideCheck, LucideLoader2, LucideMic, LucideMoon, LucideSun, LucideUser } from '@lucide/angular';
 import { CreateProjectComponent } from './create-project.component';
 import { ApiService } from '../../core/services/api.service';
 import { ShortsService, DEFAULT_SHORTS_LIMITS } from '../shorts/shorts.service';
 import { wav } from '../../shared/media-probe.spec';
+import { WITHOUT_EMAIL_BANNER } from '../../shared/components/email-confirm-banner/email-confirm-banner-stub.spec';
 const fileEvent = (blob: Blob, name: string) => {
   const input = document.createElement('input');
   const dt = new DataTransfer();
@@ -24,6 +25,7 @@ const until = async (ok: () => boolean) => {
 
 describe('CreateProjectComponent (#274)', () => {
   function setup() {
+    TestBed.overrideComponent(CreateProjectComponent, WITHOUT_EMAIL_BANNER);
     const api = { post: jasmine.createSpy('post').and.returnValue(of({ id: 'p1' })), putAbsolute: () => of(undefined) };
     TestBed.configureTestingModule({
       imports: [CreateProjectComponent],
@@ -161,5 +163,26 @@ describe('CreateProjectComponent (#274)', () => {
     await until(() => !cmp.shortsProbing);
     expect(cmp.shortsError).toContain('at least 45 seconds');
     expect(cmp.shortsFile).toBeNull();
+  });
+
+  it('stops asking once the API says the email is not confirmed, and says why (#403)', () => {
+    const { cmp, api, el, fixture } = setup();
+    api.post.and.returnValue(throwError(() => new HttpErrorResponse({ status: 403, error: { code: 'EMAIL_NOT_VERIFIED', message: 'x' } })));
+    cmp.projectForm.patchValue({ name: 'Capitals quiz' });
+    cmp.createProject();
+    cmp.createProject();
+    cmp.createProject();
+    fixture.detectChanges();
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(cmp.errorMessage).toContain('Send the email again');
+    expect(el.querySelector('[data-testid="email-banner"]')).toBeTruthy();
+  });
+  it('still lets a server failure be tried again', () => {
+    const { cmp, api } = setup();
+    api.post.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500, error: { message: 'boom' } })));
+    cmp.projectForm.patchValue({ name: 'Capitals quiz' });
+    cmp.createProject();
+    cmp.createProject();
+    expect(api.post).toHaveBeenCalledTimes(2);
   });
 });

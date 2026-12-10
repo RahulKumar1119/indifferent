@@ -31,7 +31,7 @@ describe('EmailConfirmBannerComponent', () => {
 
   it('says costly actions wait, for an account that is held back', () => {
     const { el } = setup({ email: 'me@example.com', emailVerified: false, canConfirmEmail: true, emailConfirmationRequired: true });
-    expect(el.textContent).toContain('cannot create projects or Shorts');
+    expect(el.textContent).toContain('you cannot plan story videos or create projects or Shorts');
   });
 
   it('does not claim that for an older account, which is not held back', () => {

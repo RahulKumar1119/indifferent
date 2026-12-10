@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { PROVIDER_NAMES, StockProviderFailure } from './story-plan.models';
+import { EMAIL_HELD_MESSAGE, EMAIL_HELD_TITLE, isEmailNotVerified } from '../../shared/email-gate';
 
 /** Where the failed request came from; the same status reads differently in each. */
 export type ProblemContext = 'create' | 'load' | 'save' | 'search';
@@ -16,6 +17,7 @@ export type ProblemKind =
   | 'not_ready' // 409 NOT_READY
   | 'not_found' // 404
   | 'offline' // no response at all
+  | 'unconfirmed' // 403 EMAIL_NOT_VERIFIED: the account must confirm its email first (#403)
   // The three below are for the video made from a plan (story-video-problem.ts).
   | 'already_running' // 409 ALREADY_RUNNING: a video is being made from this plan
   | 'too_many_active' // 409 TOO_MANY_ACTIVE: the user's limit of videos at once
@@ -116,6 +118,9 @@ function problem(
 export function describeProblem(error: unknown, context: ProblemContext): StoryPlanProblem {
   if (!(error instanceof HttpErrorResponse)) {
     return problem('failed', 'Something went wrong', 'Try again in a moment.', true);
+  }
+  if (isEmailNotVerified(error)) {
+    return problem('unconfirmed', EMAIL_HELD_TITLE, EMAIL_HELD_MESSAGE, false);
   }
   const kind = kindOf(error);
   const wait = kind === 'rate_limited' ? retryAfterSeconds(error) : undefined;

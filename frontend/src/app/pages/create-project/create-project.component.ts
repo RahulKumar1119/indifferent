@@ -20,12 +20,14 @@ import { FORMAT_GUIDE_PATH, SAMPLE_FILE_PATH } from '../progress/failure-message
 import { NavbarComponent } from '../../shared/components/navbar/navbar.component';
 import { StepIndicatorComponent } from '../../shared/components/step-indicator/step-indicator.component';
 import { QUIZ_STEPS } from './quiz-steps';
+import { EmailConfirmBannerComponent } from '../../shared/components/email-confirm-banner/email-confirm-banner.component';
+import { EMAIL_HELD_MESSAGE, isEmailNotVerified } from '../../shared/email-gate';
 
 
 @Component({
   selector: 'app-create-project',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, RouterLink, LucideDynamicIcon, NavbarComponent, StepIndicatorComponent],
+  imports: [CommonModule, ReactiveFormsModule, RouterLink, LucideDynamicIcon, NavbarComponent, StepIndicatorComponent, EmailConfirmBannerComponent],
   styles: [`
     :host { display: block; }
     .narrow { width: min(48rem, 100%); }
@@ -82,6 +84,7 @@ import { QUIZ_STEPS } from './quiz-steps';
     <div class="ui-app">
       <app-navbar />
       <main id="main" class="ui-app-main narrow hm">
+        <app-email-confirm-banner />
         <div>
           <a routerLink="/projects" class="ui-link back">All projects</a>
           <h1 class="ui-h1">New quiz video</h1>
@@ -284,6 +287,8 @@ export class CreateProjectComponent implements OnInit {
   moreOpen = false;
   isSubmitting = false;
   errorMessage = '';
+  /** Set by a 403 EMAIL_NOT_VERIFIED; stops further requests until the page is reloaded (#403). */
+  emailHeld = false;
 
   shortsFile: File | null = null;
   shortsFileType = '';
@@ -465,6 +470,11 @@ export class CreateProjectComponent implements OnInit {
 
   createProject(): void {
     if (this.projectForm.invalid) return;
+    // The account must confirm its email first; asking again would only be refused again (#403).
+    if (this.emailHeld) {
+      this.errorMessage = EMAIL_HELD_MESSAGE;
+      return;
+    }
 
     const includeShorts = this.projectForm.value.includeShorts === true;
     if (includeShorts && (!this.shortsFile || this.shortsError || this.shortsProbing)) {
@@ -514,6 +524,11 @@ export class CreateProjectComponent implements OnInit {
       },
       error: (err) => {
         this.isSubmitting = false;
+        if (isEmailNotVerified(err)) {
+          this.emailHeld = true;
+          this.errorMessage = EMAIL_HELD_MESSAGE;
+          return;
+        }
         this.errorMessage = err?.error?.message || 'Failed to create project. Please try again.';
       },
     });
