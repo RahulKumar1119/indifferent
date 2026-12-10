@@ -1,5 +1,5 @@
 import { TestBed, fakeAsync, tick, discardPeriodicTasks } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
@@ -41,6 +41,7 @@ const until = async (ok: () => boolean) => {
 };
 
 import { ShortsProgressComponent } from './shorts-progress.component';
+import { WITHOUT_EMAIL_BANNER } from '../../shared/components/email-confirm-banner/email-confirm-banner-stub.spec';
 
 const ICONS = provideLucideIcons(
   LucideCheck, LucideChevronRight, LucideCircleCheck, LucideCircleX, LucideClock, LucideFileText, LucideLoader2, LucideMic,
@@ -102,6 +103,22 @@ describe('ShortsUploadComponent', () => {
     expect(cmp.error).toBe('Could not read this media file. Please try a different file.');
   });
 
+  it('stops asking once the API says the email is not confirmed, and says why (#403)', async () => {
+    const createJob = jasmine.createSpy('createJob').and.returnValue(throwError(() => new HttpErrorResponse({ status: 403, error: { code: 'EMAIL_NOT_VERIFIED', message: 'x' } })));
+    base({ getLimits: () => of(DEFAULT_SHORTS_LIMITS), createJob } as unknown as Partial<ShortsService>);
+    TestBed.overrideComponent(ShortsUploadComponent, WITHOUT_EMAIL_BANNER);
+    const fixture = TestBed.createComponent(ShortsUploadComponent);
+    fixture.detectChanges();
+    const cmp = fixture.componentInstance;
+    cmp.onFileSelected(fileEvent(wav(60), 'talk.wav'));
+    await until(() => !cmp.isProbing);
+    cmp.startProcessing();
+    cmp.startProcessing();
+    cmp.startProcessing();
+    expect(createJob).toHaveBeenCalledTimes(1);
+    expect(cmp.uploadError).toContain('Send the email again');
+    expect(cmp.isUploading).toBeFalse();
+  });
   // Issue #286: a file shorter than one clip can never make a clip.
   it('refuses a file under the minimum before anything is uploaded, and says why', async () => {
     const { fixture, el } = setup();

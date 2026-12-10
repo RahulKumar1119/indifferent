@@ -34,6 +34,8 @@ import {
   removeUpload,
   storedPercent,
 } from './shorts-upload-state';
+import { EmailConfirmBannerComponent } from '../../shared/components/email-confirm-banner/email-confirm-banner.component';
+import { EMAIL_HELD_MESSAGE, isEmailNotVerified } from '../../shared/email-gate';
 
 const ACCEPTED_EXTENSIONS = ['mp4', 'mov', 'mp3', 'wav'];
 
@@ -55,7 +57,7 @@ function blobObjectUrl(file: Blob): string {
 @Component({
   selector: 'app-shorts-upload',
   standalone: true,
-  imports: [CommonModule, RouterLink, LucideDynamicIcon, NavbarComponent, ToastsComponent, ShortsEffectsPanelComponent],
+  imports: [CommonModule, RouterLink, LucideDynamicIcon, NavbarComponent, ToastsComponent, ShortsEffectsPanelComponent, EmailConfirmBannerComponent],
   styles: [`
     :host { display: block; }
     .page { flex: 1; display: flex; flex-direction: column; }
@@ -112,6 +114,7 @@ function blobObjectUrl(file: Blob): string {
       <app-navbar></app-navbar>
       <app-toasts></app-toasts>
       <main id="main" class="ui-app-main hm page">
+        <app-email-confirm-banner />
         <div class="head">
           <div>
             <h1>Create AI Shorts</h1>
@@ -314,6 +317,8 @@ export class ShortsUploadComponent implements OnInit, OnDestroy {
   isProbing = false;
   error = '';
   uploadError = '';
+  /** Set by a 403 EMAIL_NOT_VERIFIED; stops further requests until the page is reloaded (#403). */
+  emailHeld = false;
   isUploading = false;
   uploadProgress = -1;
   previewUrl: string | null = null;
@@ -546,6 +551,11 @@ export class ShortsUploadComponent implements OnInit, OnDestroy {
 
   startProcessing(): void {
     if (!this.selectedFile || this.error || this.isUploading || this.isProbing || this.landedJobId) return;
+    // The account must confirm its email first; asking again would only be refused again (#403).
+    if (this.emailHeld) {
+      this.uploadError = EMAIL_HELD_MESSAGE;
+      return;
+    }
 
     this.isUploading = true;
     this.uploadError = '';
@@ -789,6 +799,11 @@ export class ShortsUploadComponent implements OnInit, OnDestroy {
   private failUpload(err: { error?: { message?: string } }, fallback: string): void {
     this.isUploading = false;
     this.uploadProgress = -1;
+    if (isEmailNotVerified(err)) {
+      this.emailHeld = true;
+      this.uploadError = EMAIL_HELD_MESSAGE;
+      return;
+    }
     this.uploadError = err?.error?.message || fallback;
   }
 

@@ -14,6 +14,7 @@ import { videoBlocker } from './story-video-blockers';
 import { StoryVideoOptionsComponent } from './story-video-options.component';
 import { NEW_JOB_CAPTION_STYLE } from '../../shared/caption-style';
 import { LIMITS, NavbarStub, STORY_ICONS, ServiceSpy, httpError, planRecord, serviceSpy, settle } from './story-plan-fixtures.spec';
+import { WITHOUT_EMAIL_BANNER } from '../../shared/components/email-confirm-banner/email-confirm-banner-stub.spec';
 
 const DIALOGUE = 'Sam: Are you awake? I heard something.\nRiya: It is three in the morning.\nSo go back to sleep.\nsam: I mean it.';
 
@@ -111,6 +112,7 @@ describe('story formats (#332)', () => {
       service.getLimits.and.returnValue(of({ ...LIMITS, formats: formats as never, maxLines: 40 }));
       service.create.and.returnValue(of(planRecord({ planId: 'p-1' })));
       TestBed.overrideComponent(StoryPlanPageComponent, { remove: { imports: [NavbarComponent] }, add: { imports: [NavbarStub] } });
+    TestBed.overrideComponent(StoryPlanPageComponent, WITHOUT_EMAIL_BANNER);
       await TestBed.configureTestingModule({
         imports: [StoryPlanPageComponent],
         providers: [provideRouter([]), { provide: StoryPlanService, useValue: service }, STORY_ICONS],

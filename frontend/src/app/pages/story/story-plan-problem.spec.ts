@@ -204,4 +204,13 @@ describe('problemFromFailures', () => {
   it('is a failure when the reasons are mixed', () => {
     expect(problemFromFailures([{ provider: 'pexels', reason: 'rate_limited' }, { provider: 'pixabay', reason: 'other' }]).kind).toBe('failed');
   });
+
+  it('treats an unconfirmed email as final, with its own words (#403)', () => {
+    const p = describeProblem(new HttpErrorResponse({ status: 403, error: { code: 'EMAIL_NOT_VERIFIED' } }), 'create');
+    expect(p.kind).toBe('unconfirmed');
+    expect(p.title).toBe('Confirm your email first');
+    expect(p.retryable).toBeFalse();
+    // Any other 403 is not mistaken for it.
+    expect(describeProblem(new HttpErrorResponse({ status: 403, error: { code: 'FORBIDDEN_ORIGIN' } }), 'create').kind).toBe('failed');
+  });
 });

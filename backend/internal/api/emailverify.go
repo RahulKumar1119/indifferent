@@ -70,6 +70,9 @@ func (h *APIHandler) requireConfirmedEmail(ctx context.Context, req events.APIGa
 		return nil
 	}
 	if emailHeldBack(out.Item) {
+		// The user id and path only: enough to see how often an unconfirmed
+		// account is turned away, and from which form (#403).
+		log.Printf("email_gate_refused user=%s method=%s path=%s", claims.UserID, req.HTTPMethod, req.Path)
 		resp := errorResponse(http.StatusForbidden, "EMAIL_NOT_VERIFIED",
 			"Confirm your email address first. We sent you a link; you can ask for a new one on your account page.")
 		return &resp

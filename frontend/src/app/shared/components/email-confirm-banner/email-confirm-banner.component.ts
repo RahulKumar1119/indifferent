@@ -9,7 +9,7 @@ type SendState = 'idle' | 'sending' | 'sent' | 'failed';
 
 /**
  * Shown to a signed-in password account whose email address has not been
- * confirmed. Until it is, creating projects and Shorts is refused, so the
+ * confirmed. Until it is, planning stories and creating projects and Shorts is refused, so the
  * banner says so and offers to send the link again. It shows nothing for
  * everyone else, and nothing when the profile cannot be read.
  */
@@ -30,7 +30,7 @@ type SendState = 'idle' | 'sending' | 'sent' | 'failed';
         <p class="title">Confirm your email address</p>
         @if (required()) {
           <p class="body">
-            We sent a link to {{ email() }}. Until you open it, you cannot create projects or Shorts.
+            We sent a link to {{ email() }}. Until you open it, you cannot plan story videos or create projects or Shorts.
           </p>
         } @else {
           <p class="body">

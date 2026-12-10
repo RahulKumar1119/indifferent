@@ -1,7 +1,9 @@
 package api
 
 import (
+	"log"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -107,5 +109,23 @@ func refreshTokenFromCookie(req events.APIGatewayProxyRequest) string {
 // cannot carry the browser's cookie from another site anyway.
 func originAllowed(req events.APIGatewayProxyRequest) bool {
 	origin := strings.TrimSpace(headerValues(req, "Origin"))
-	return origin == "" || origin == allowedOrigin
+	if origin == "" || origin == allowedOrigin {
+		return true
+	}
+	log.Printf("origin_refused path=%s origin=%s", req.Path, originForLog(origin))
+	return false
+}
+
+// originForLog names a refused Origin for the logs without repeating whatever
+// the client sent: the scheme and host of a URL, "null" for the opaque origin
+// of sandboxed frames and some in-app browsers, and "invalid" for anything else.
+func originForLog(origin string) string {
+	if origin == "null" {
+		return "null"
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme == "" || u.Host == "" || len(u.Host) > 253 {
+		return "invalid"
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host)
 }
